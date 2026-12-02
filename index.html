@@ -26,6 +26,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;color:#e6dfd2;
 #cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;overscroll-behavior:none}
 #vig{position:fixed;inset:0;pointer-events:none;z-index:3;
   background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,0) 35%,rgba(0,0,0,.55) 78%,rgba(0,0,0,.92) 100%)}
+/* 视野边缘掠过的黑影：余光里像有什么贴着墙角过去了，正眼看——什么都没有。
+   纯 DOM 叠层，不碰 three 场景，手机上几乎零开销 */
+#creepWisp{position:fixed;left:0;top:-14vh;width:34vw;height:132vh;pointer-events:none;z-index:4;opacity:0;
+  background:radial-gradient(ellipse 46% 42% at 50% 44%,rgba(0,0,0,.55),rgba(0,0,0,.20) 50%,transparent 74%);
+  filter:blur(8px);will-change:transform,opacity}
 #grain{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:.09;background-repeat:repeat;animation:gm .5s steps(3) infinite}
 @keyframes gm{0%{background-position:0 0}33%{background-position:-12px 7px}66%{background-position:9px -11px}100%{background-position:0 0}}
 /* 三层叠加：场景色调（压暗偏色）/ 老式扫描线 / 瞬间黑屏闪烁 */
@@ -369,6 +374,7 @@ body.rot90{
 <canvas id="cv"></canvas>
 <div id="tone"></div>
 <div id="vig"></div>
+<div id="creepWisp"></div>
 <div id="grain"></div>
 <div id="scan"></div>
 <div id="fpsb">-- FPS</div>
@@ -5915,6 +5921,13 @@ function updatePlayer(dt){
     if(joyId !== null){ mx += joyX; mz += joyY; }
     var len = Math.hypot(mx, mz);
     if(len > 1){ mx /= len; mz /= len; }
+    /* 「多出的一步」判定：连续走 1.3 秒以上后突然站定，小概率身后多响一步 */
+    if(len > 0.02) moveT += dt;
+    else {
+      if(moveT > 1.3 && extraStepCd <= 0 && Math.random() < 0.15){ extraStep(); extraStepCd = 20 + Math.random()*22; }
+      moveT = 0;
+    }
+    if(extraStepCd > 0) extraStepCd -= dt;
     if(len > 0.02){
       moving = true;
       var run = keys['ShiftLeft'] || keys['ShiftRight'] || padRun;
@@ -6262,6 +6275,31 @@ function step(run, crouch){
   else if(curScene === 'home') f = 520;
   noise(0.11, v, f + Math.random()*160, 'bandpass', 0.16);
   beep(56 + Math.random()*10, 0.085, 'sine', v*0.5, {wet:0.1, tone:240});
+}
+
+/* 「多出的一步」：你停下来的半秒后，黑暗里也跟着停——但它比你多走了一步。
+   一声很轻的落地钉在一侧耳边；三分之一概率再补一缕擦过衣角的窸窣，
+   像那人急急贴墙躲了起来。冷却很长，越冷不防越瘆人 */
+var moveT = 0, extraStepCd = 14;
+function extraStep(){
+  if(!cfg.sfx || mode !== 'play') return;
+  var f = 520;
+  if(curScene === 'hall') f = 300;
+  else if(curScene === 'corridor') f = 1150;
+  else if(curScene === 'stairs') f = 780;
+  else if(curScene === 'street' || curScene === 'alley') f = 640;
+  else if(curScene === 'bus') f = 430;
+  var sd = Math.random() < 0.5 ? -0.85 : 0.85;
+  var dl = 340 + Math.random()*420;
+  setTimeout(function(){
+    if(mode !== 'play') return;
+    noise(0.10, 0.028, f + Math.random()*160, 'bandpass', 0.18, sd);
+    beep(52 + Math.random()*9, 0.08, 'sine', 0.013, {wet:0.12, tone:220, pan:sd, delay:30});
+  }, dl);
+  if(Math.random() < 0.35) setTimeout(function(){
+    if(mode !== 'play') return;
+    noise(0.30, 0.011, 1600, 'bandpass', 0.30, -sd*0.95);
+  }, dl + 240 + Math.random()*180);
 }
 
 /* 打字 / 按钮 */
@@ -12398,6 +12436,8 @@ $('tShadow').addEventListener('click', function(){
   cfg.shadow = !cfg.shadow; saveCfg(); syncUI(); uiClick();
   /* 运行时直接切手电的投影开关：不用重建任何东西 */
   if(hands.torch) hands.torch.castShadow = cfg.shadow;
+  /* 用户手动重开阴影时，把自动降级关掉的状态一并复活 */
+  if(cfg.shadow && shadowsKilled){ shadowsKilled = false; renderer.shadowMap.enabled = true; }
 });
 $('tSfx').addEventListener('click', function(){
   cfg.sfx = !cfg.sfx; saveCfg(); syncUI();
@@ -13111,7 +13151,7 @@ document.addEventListener('visibilitychange', function(){
 });
 /* 自适应分辨率：卡顿了就把像素比一档一档降下来，只降不升，免得来回抖 */
 var prCap = Math.min(window.devicePixelRatio||1, PR_BASE);
-var perfAcc = 0, perfN = 0, shadowTick = 0;
+var perfAcc = 0, perfN = 0, shadowTick = 0, shadowsKilled = false, wispT = 26 + Math.random()*28;
 function perfWatch(dt){
   perfAcc += dt; perfN++;
   if(perfN < 90) return;
@@ -13121,6 +13161,35 @@ function perfWatch(dt){
     prCap = Math.max(1.0, prCap - 0.25);
     renderer.setPixelRatio(prCap);
     renderer.setSize(vw(), vh());
+  }
+  else if(fps < 26 && !shadowsKilled && cfg.shadow !== false){
+    /* 第二档降级：分辨率压到 1.0 还是跑不动，就把实时阴影整个关掉——
+       省下的是每帧 shadow pass 的整张深度图，低端手机上这一刀最救命 */
+    shadowsKilled = true;
+    renderer.shadowMap.enabled = false;
+    renderer.shadowMap.needsUpdate = false;
+  }
+}
+/* 视野边缘的黑影一掠：余光里似乎有什么贴着墙角过去了，正眼看——什么都没有。
+   偶尔（35%）跟着一缕贴着同侧墙根的窸窣 */
+function creepWispFx(){
+  var el = $('creepWisp'); if(!el) return;
+  var fromLeft = Math.random() < 0.5;
+  var sk1 = fromLeft ? -7 : 7, sk2 = fromLeft ? 4 : -4;
+  var x1 = fromLeft ? -56 : 114, x2 = fromLeft ? -6 : 62;
+  try{
+    el.animate([
+      {transform:'translateX(' + x1 + 'vw) skewX(' + sk1 + 'deg)', opacity:0},
+      {opacity:0.82, offset:0.42},
+      {transform:'translateX(' + x2 + 'vw) skewX(' + sk2 + 'deg)', opacity:0}
+    ], {duration: 880 + Math.random()*520, easing:'cubic-bezier(.3,.4,.4,1)'});
+  }catch(e){}
+  if(Math.random() < 0.35){
+    var sd = fromLeft ? -0.9 : 0.9;
+    setTimeout(function(){
+      if(mode !== 'play') return;
+      noise(0.5, 0.010, 900, 'bandpass', 0.5, sd);
+    }, 260 + Math.random()*180);
   }
 }
 /* 全场静止：大厅里的筷子同时停下，整桌人转过头来看你，几秒后又接着吃 */
@@ -13376,6 +13445,12 @@ function stepLoop(now){
     fpsN = 0; fpsT = 0;
   }
   if(lookCool > 0) lookCool -= dt;
+  /* 黑影一掠的调度：几乎随时可能来一发，只在你真的在玩的时候 */
+  wispT -= dt;
+  if(wispT <= 0){
+    wispT = 42 + Math.random()*55;
+    if(mode === 'play' && !document.hidden && Math.random() < 0.55) creepWispFx();
+  }
   // 幕卡倒计时；一旦有人开始说话，幕卡立刻让位（不能挡台词）
   if(actCardT > 0){
     actCardT -= dt;
@@ -13791,7 +13866,7 @@ function stepLoop(now){
   }
 
   shadowTick++;
-  if(shadowTick % 2 === 0) renderer.shadowMap.needsUpdate = true;   // 隔帧更新阴影图
+  if(shadowTick % 2 === 0 && !shadowsKilled) renderer.shadowMap.needsUpdate = true;   // 隔帧更新阴影图
   perfWatch(dt);
   renderer.render(scene, camera);
 }
