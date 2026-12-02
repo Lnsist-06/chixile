@@ -11008,7 +11008,7 @@ function continueGame(){
   if(!sv){ startGame(); return; }
   try{
     ac(); aBus(); setVolume(cfgVol()); startDrone(); uiClick();
-    if(IS_TOUCH) tryFullscreen();
+    tryFullscreen(true);                 // 手机+电脑都自动全屏：点「继续游戏」就是用户手势，浏览器放行
     $('cover').classList.add('hide');
     $('btnGear').classList.add('on');
     started = true;
@@ -11066,7 +11066,7 @@ function startGame(){
 /* 触屏设备点「开始游戏」：进全屏并锁横屏 —— 安卓会自己转过去，
    iOS 不支持锁屏向，但锁竖屏的设备由 body.rot90 的 CSS 旋转兜底 */
 $('btnStart').addEventListener('click', function(){
-  if(IS_TOUCH) tryFullscreen();
+  tryFullscreen(true);                   // 点开就自动全屏：手机进全屏锁横屏，电脑直接铺满整个屏幕
   startGame();
 });
 $('btnSet').addEventListener('click', function(){
@@ -11084,7 +11084,7 @@ $('btnGear').addEventListener('click', function(){
 $('btnAgain').addEventListener('click', function(){ location.reload(); });
 $('btnDead').addEventListener('click', function(){ location.reload(); });
 $('btnCont').addEventListener('click', function(){
-  if(IS_TOUCH) tryFullscreen();
+  tryFullscreen(true);
   continueGame();
 });
 /* 有存档就亮出「继续游戏」按钮，放在开始游戏下面 */
@@ -11743,10 +11743,12 @@ function pollPad(dt){
   }
 }
 
-/* 全屏 + 尽量锁横屏：安卓浏览器支持 orientation.lock，iOS 会静默忽略（靠竖屏提示层兜底） */
-function tryFullscreen(){
+/* 全屏 + 尽量锁横屏：安卓浏览器支持 orientation.lock，iOS 会静默忽略（靠竖屏提示层兜底）。
+   noToggle=true 时只进不退 —— 开场点「开始游戏」自动全屏用，已经全屏就不动它 */
+function tryFullscreen(noToggle){
   var de = document.documentElement;
   if(document.fullscreenElement || document.webkitFullscreenElement){
+    if(noToggle) return;
     if(document.exitFullscreen) document.exitFullscreen();
     else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
     return;
