@@ -6182,7 +6182,7 @@ function scheduleAmbTick(){
       else if(roll < 0.36) drip();
       else if(roll < 0.50) chewing();
       else if(roll < 0.62) nailScrape();
-      else if(roll < 0.76) knifeChop();
+      else if(roll < 0.76){ var ks = Math.random() < 0.5 ? -1 : 1; knifeChop(ks); vegChop(ks); }
       else if(roll < 0.90) potBlip();
       else whisper();
     }
@@ -6334,10 +6334,10 @@ function whisper(){
 
 /* ---- 厨房 / 巷子的专属环境音 ---- */
 /* 厨房：案板上闷闷的几声刀响——有人在你看不见的地方切东西，节奏不匀 */
-function knifeChop(){
+function knifeChop(side){
   if(!cfg.sfx) return;
+  side = side || (Math.random() < 0.5 ? -1 : 1);
   var n = 2 + (Math.random()*3|0);
-  var side = Math.random() < 0.5 ? -1 : 1;
   for(var i=0;i<n;i++){
     (function(i){
       setTimeout(function(){
@@ -6345,6 +6345,33 @@ function knifeChop(){
         beep(120 + Math.random()*30, 0.09, 'sine', 0.016, {slide:0.55, wet:0.2, tone:500, pan:side*0.5});
       }, i*(280 + Math.random()*160));
     })(i);
+  }
+}
+/* 厨房：紧跟着刀声来一小段笃笃笃的切菜——越切越快，然后忽然就停了。
+   side 传进来和刀声共用：两段是同一个人、同一块案板发出来的 */
+function vegChop(side){
+  if(!cfg.sfx) return;
+  side = side || (Math.random() < 0.5 ? -1 : 1);
+  var n = 5 + (Math.random()*4|0);
+  var t = 1100 + Math.random()*300;                // 等案板刀声落完再开始
+  var gap = 260 + Math.random()*40;
+  for(var i=0;i<n;i++){
+    (function(i, t){
+      setTimeout(function(){
+        noise(0.05, 0.020, 1400 + Math.random()*300, 'bandpass', 0.12, side*0.5);
+        beep(95 + Math.random()*20, 0.07, 'sine', 0.013, {slide:0.6, wet:0.15, tone:420, pan:side*0.5});
+      }, t);
+    })(i, t);
+    t += gap;
+    gap = Math.max(140, gap - (14 + Math.random()*18));   // 越切越急
+  }
+  /* 切到一半忽然收手。偶尔还能听见刀被放回案板上的一声轻响——然后就没有然后了 */
+  if(Math.random() < 0.35){
+    (function(t){
+      setTimeout(function(){
+        noise(0.5, 0.008, 2100, 'bandpass', 0.5, side*0.5);
+      }, t + 480);
+    })(t);
   }
 }
 /* 厨房：灶上那锅东西还在咕嘟——一声一声的闷泡，拖着一缕慢慢起来的蒸汽嘶声 */
