@@ -4008,6 +4008,32 @@ function buildHall(){
                       g:-0.25, life:1.1 + Math.random()*0.7 });
         }
       });
+      // 火突窜：不知谁又往盆里添了一沓纸——火「呼」地窜高半秒，几片没烧透的
+      // 纸灰打着旋被热流卷起来，飘到半空才散。看见火的人会不自觉后退半步
+      var flareT = 7 + Math.random()*10, flare = 0;
+      HALL_FX.push(function(dt, t){
+        flareT -= dt;
+        if(flareT <= 0){
+          flareT = 14 + Math.random()*24;
+          flare = 0.85;
+          noise(0.5, 0.026, 900, 'lowpass', 0.45, (Math.random()-0.5)*0.5);   // 呼——
+          beep(190, 0.42, 'sine', 0.013, {slide:0.55, wet:0.5, tone:520});
+          var nn = 3 + (Math.random()*3|0);
+          for(var k=0;k<nn;k++){
+            spawnPart({ p:{x:fx + (Math.random()-0.5)*0.24, y:0.30, z:fz + (Math.random()-0.5)*0.24},
+                        s:0.016, col: Math.random() < 0.5 ? 0xb8b0a4 : 0x8a8478,
+                        vx:(Math.random()-0.5)*0.5, vy:0.5 + Math.random()*0.45, vz:(Math.random()-0.5)*0.5,
+                        g:-0.06, life:1.4 + Math.random()*0.8,
+                        rx:(Math.random()-0.5)*6, ry:(Math.random()-0.5)*6, rz:(Math.random()-0.5)*6 });
+          }
+        }
+        if(flare > 0){        // 窜起→回落：盖过火苗呼吸的那一拍
+          flare -= dt;
+          var fl = Math.max(0, Math.min(1, flare/0.85));
+          fireL.intensity = fireL.userData.base * (0.78 + fl*0.85) * (0.82 + 0.25*Math.abs(Math.sin(t*24)));
+          fireL.position.y = 0.58 + fl*0.09;
+        }
+      });
     })();
 
     /* ---- 从天花板一直往下飘的纸钱 ---- */
@@ -6587,7 +6613,8 @@ function scheduleAmbTick(){
       else if(roll < 0.88) whisper();
       else if(roll < 0.95) breathBehind();
       else if(roll < 0.975) knock3();
-      else suonaFar();      /* 唢呐飘进灵堂——这声不该出现在室内，却偏偏听得见 */
+      else if(roll < 0.99) suonaFar();      /* 唢呐飘进灵堂——这声不该出现在室内，却偏偏听得见 */
+      else muyuChant();                     /* 更远处还有人在念经，声音低得像贴着地面爬 */
     }
     else if(n === 'corridor'){
       if(roll < 0.28) drip();
@@ -6645,7 +6672,8 @@ function scheduleAmbTick(){
       else if(roll < 0.79) nailScrape();
       else if(roll < 0.90) childLaugh();
       else if(roll < 0.96) breathBehind();
-      else knock3();
+      else if(roll < 0.985) knock3();
+      else muyuChant();    /* 家里不该有木鱼声——可它就是从很远的地方传过来了 */
     }
     else if(n === 'yard'){
       if(roll < 0.35) drip();
@@ -6947,6 +6975,37 @@ function suonaFar(){
         beep(78, 1.6, 'sine', 0.010, {slide:0.97, wet:0.95, tone:260, pan:sd});  // 远处一声闷锣
       }, dl*1000);
     })(t + 0.9 + Math.random()*0.8, s*0.5);
+  }
+}
+/* 远处的诵经：词听不清，只有一团压得很低的浊音在起伏，中间夹着不紧不慢的木鱼——
+   哒…哒…哒…，拍子参差不齐，像敲的人心不在焉，也像根本不知道这场席早就该散了 */
+function muyuChant(){
+  if(!cfg.sfx || mode !== 'play') return;
+  var s = Math.random() < 0.5 ? -1 : 1;
+  var n = 4 + (Math.random()*3|0);
+  var t = 0.4;
+  for(var i=0; i<n; i++){
+    (function(dl, sd){
+      setTimeout(function(){
+        if(mode !== 'play' || !cfg.sfx) return;
+        beep(640 + Math.random()*90, 0.07, 'triangle', 0.013, {slide:0.62, wet:0.85, tone:1900, pan:sd});
+        noise(0.03, 0.005, 2600, 'bandpass', 0.5, sd*0.85);
+      }, dl*1000);
+    })(t, s*0.8);
+    t += 0.62 + Math.random()*0.5;
+  }
+  /* 诵经的浊音团：整段垫底，闷在很低的频段里，只听得见有人在念 */
+  var m = 3 + (Math.random()*2|0);
+  var u = 0.2;
+  for(var j=0; j<m; j++){
+    (function(dl, f, d){
+      setTimeout(function(){
+        if(mode !== 'play' || !cfg.sfx) return;
+        beep(f, d, 'sawtooth', 0.0055, {slide:0.9 + Math.random()*0.06, wet:0.95, tone:340, pan:s*0.55, detune:(Math.random()*20 - 10)});
+        beep(f*1.98, d*0.85, 'square', 0.0018, {slide:0.92, wet:0.9, tone:520, pan:s*0.55, delay:30});
+      }, dl*1000);
+    })(u, 118 + Math.random()*46, 0.8 + Math.random()*0.9);
+    u += 0.95 + Math.random()*0.6;
   }
 }
 /* 筷子敲空碗：黑暗里有人不紧不慢地敲着碗沿，越敲越快——然后突然停了。
@@ -11842,6 +11901,9 @@ function clearTouchInput(){
    视角手指滑出画布边缘松开的那一下，还按着的摇杆会突然断力，人原地顿一下 */
 window.addEventListener('pointerup', function(e){
   if(e.pointerType !== 'touch') return;
+  /* 互动按住的手指也要在这里认领：剧情互动进行中手指滑出画布松开，
+     cv 收不到 pointerup，ACT.press 就永远吊着，hold 类互动会卡在按住状态 */
+  if(ACT && e.pointerId === actId){ actPressUp(); actId = null; }
   if(e.pointerId === joyId) releaseJoy();
   else if(e.pointerId === lookId){ lookId = null; lookTouch = null; tapStart = null; }
 });
