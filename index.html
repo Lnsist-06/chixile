@@ -2328,19 +2328,21 @@ function buildHands(){
   hands.home = { x:0.245, y:-0.42, z:-0.14, rx:0.46, ry:0.14, rz:0.09 };
   hands.pose = { x:0.245, y:-0.42, z:-0.14, rx:0.46, ry:0.14, rz:0.09 };
 
-  /* 筷子：夹菜那一刻才出现，插在指缝里，两根朝前略收口 */
+  /* 筷子：夹菜那一刻才出现。真正捏在四指中间、拇指压在上面——
+     以前位置嵌在手背里，看着像浮在手上面而不是握着 */
   var sticks = new T.Group();
   arm.add(sticks);
   var wd = mat(0xb08a58), wd2 = mat(0x8a6539), wd3 = mat(0xd8bb8c);
   [-1, 1].forEach(function(sd){
     var one = new T.Group();
-    one.position.set(sd*0.013, 0.028 + sd*0.002, -0.256);
+    one.position.set(sd*0.014, 0.010 + sd*0.002, -0.318);
     one.rotation.set(sd*0.012, -sd*0.055, sd*0.02);
-    part(one, 0.0085, 0.0085, 0.232, 0, 0, -0.116, wd);
-    part(one, 0.0078, 0.0078, 0.060, 0, 0, -0.204, wd3);   // 夹菜那一头颜色浅一点
-    part(one, 0.0090, 0.0090, 0.048, 0, 0, -0.020, wd2);   // 握在手里的那头
+    part(one, 0.0085, 0.0085, 0.220, 0, 0, -0.110, wd);
+    part(one, 0.0078, 0.0078, 0.060, 0, 0, -0.200, wd3);   // 夹菜那一头颜色浅一点
+    part(one, 0.0090, 0.0090, 0.048, 0, 0, 0.014, wd2);    // 握在手里的那头（四指中间）
     sticks.add(one);
   });
+  part(sticks, 0.026, 0.030, 0.058, -0.030, 0.018, -0.298, skin2);   // 拇指压在筷子上的那一小块
   sticks.visible = false;
   hands.sticks = sticks;
 
@@ -2549,6 +2551,36 @@ function mkHeldStack(){
     var lip = part(g, 0.104 - i*0.004, 0.010, 0.104 - i*0.004, 0, 0.046 + i*0.038, 0, mat(0xf2ecdb));
     var hole = part(g, 0.084 - i*0.004, 0.006, 0.084 - i*0.004, 0, 0.048 + i*0.038, 0, mat(0x1a1714));
   }
+  return g;
+}
+/* 小卖部那两包糖：红纸包、糖纸封口——接过来之后一直捏在右手里，扔垃圾桶才离手 */
+var heldCandy = null;
+function mkCandyPacks(){
+  var g = new T.Group();
+  g.position.set(0.032, 0.074, -0.300);
+  g.rotation.set(0.12, -0.18, -0.08);
+  var red = mat(0xa03028), red2 = mat(0x8a2820), paper = mat(0xe8dcb8);
+  part(g, 0.062, 0.038, 0.026, -0.014, 0, 0, red);            // 第一包
+  part(g, 0.056, 0.012, 0.022, -0.014, 0.021, 0.002, paper);  // 拧着的糖纸封口
+  part(g, 0.062, 0.038, 0.026,  0.020, -0.013, 0.008, red2);  // 第二包，错开一点
+  part(g, 0.050, 0.010, 0.020,  0.020, 0.008, 0.010, paper);
+  return g;
+}
+/* 地窖里那坛酒：矮胖陶坛、红布封口、系着绳——抱起来之后一直压在手里 */
+var heldJar = null;
+function mkWineJar(){
+  var g = new T.Group();
+  g.position.set(0.046, 0.078, -0.318);
+  g.rotation.set(-0.12, -0.10, -0.05);
+  var clay = mat(0x4a3a2c), clay2 = mat(0x3e3126), cloth = mat(0x8a3a30), rope = mat(0xa89058);
+  part(g, 0.104, 0.030, 0.104, 0, -0.076, 0, clay2);   // 坛底
+  part(g, 0.118, 0.098, 0.118, 0, -0.012, 0, clay);    // 坛肚
+  part(g, 0.096, 0.048, 0.096, 0, 0.060, 0, clay2);    // 坛肩
+  part(g, 0.062, 0.038, 0.062, 0, 0.098, 0, clay);     // 坛颈
+  part(g, 0.074, 0.026, 0.074, 0, 0.126, 0, cloth);    // 红布封口
+  part(g, 0.080, 0.010, 0.010, 0, 0.126, 0.008, rope); // 系绳十字
+  part(g, 0.010, 0.010, 0.080, 0, 0.126, 0.008, rope);
+  part(g, 0.070, 0.052, 0.004, 0, -0.010, 0.062, mat(0xa03028));  // 红纸标签
   return g;
 }
 /* 手里的那包烟：软包，封条拆过，三支烟头从里面戳出来——散烟的时候一直攥在手里 */
@@ -6583,6 +6615,15 @@ function fireOne(name){
   } else if(name === 'lose_items'){
     setHeldItem('');
     noise(0.6, 0.040, 700, 'bandpass', 0.5);
+  } else if(name === 'candy_trash'){
+    // 手里那两包糖抛出去，划条弧线落进垃圾桶——手里空了
+    if(heldCandy){ if(hands.r) hands.r.remove(heldCandy); heldCandy = null; }
+    var fp2 = fwdPoint(0.02, -0.26, -0.30);
+    for(var ct=0; ct<5; ct++){
+      spawnPart({ p:fp2, s:0.020, col:ct%2 ? 0xa03028 : 0xe8dcb8,
+        vx:(Math.random()-0.5)*0.10, vy:0.30 + Math.random()*0.10, vz:-0.10, g:4.2, life:0.9 });
+    }
+    noise(0.18, 0.030, 1000, 'bandpass', 0.24);
   } else if(name === 'room_write'){
     // 她的笔一直在纸上走：干涩的沙沙声
     noise(0.85, 0.010, 2400, 'bandpass', 0.5);
@@ -8163,7 +8204,7 @@ var STORY = [
       ['我','苦的你别吃了。'],
       ['','他把糖吐在手心，糖纸剥开——'],
       ['','背面印着四个小字：清明特供。','heartbeat'],
-      ['','我们把糖扔进了垃圾桶。'],
+      ['','我们把糖扔进了垃圾桶。','candy_trash'],
       ['','扔进去的时候，我听见垃圾桶里有人嚼了一声。']
     ]},
 
@@ -8522,6 +8563,9 @@ function goStep(){
   while(!stepSc && ssi > 0){ ssi--; stepSc = STORY[ssi].sc; }
 
   if(stepSc && stepSc !== curScene){
+    /* 换场景了：手里剧情性的临时道具（糖、酒坛）清掉，别抱着一坛酒走完全场 */
+    if(heldCandy){ camera.remove(heldCandy); heldCandy = null; }
+    if(heldJar){ camera.remove(heldJar); heldJar = null; }
     lookTarget = null; camTurn = null;
     corridorFx = 0;          // 换场景后路人恢复巡逻
     BUILD[stepSc]();
@@ -10001,6 +10045,7 @@ ACTS.take_wine = {
     camKick = 0.012*down - 0.014*(up > 0 && up < 1 ? Math.sin(up*Math.PI) : 0);
     if(p > 0.55 && !a.st.lifted){
       a.st.lifted = 1;
+      if(!heldJar){ heldJar = mkWineJar(); hands.r.add(heldJar); }    // 酒坛真的抱进怀里
       noise(0.5, 0.020, 300, 'lowpass', 0.22);                        // 坛子离架
       beep(95, 0.5, 'sine', 0.012, {slide:1.12, wet:0.25, tone:220}); // 憋劲的闷哼
       padRumble(70, 0.5, 0.35);
@@ -10026,18 +10071,50 @@ ACTS.look_well = {
       a.st.leaned = 1;
       noise(0.6, 0.014, 220, 'lowpass', 0.30);       // 井里的凉气
       beep(140, 0.4, 'sine', 0.010, {slide:0.5, wet:0.5, tone:300});
+      // 井底深处传来两声滴水，隔好久才响一声，带着回音
+      beep(1240, 0.04, 'sine', 0.006, {delay:900, wet:0.7, tone:2600});
+      beep(980, 0.05, 'sine', 0.006, {delay:2150, wet:0.7, tone:2000});
     }
     if(p > 0.7) camKick = Math.sin(a.t*3.2)*0.004;   // 井底下有动静
   },
   done:function(){ P.camDrop = 0; camKick = 0; }
 };
 
-/* 写名字的房间里：翻桌上那本相册 */
+/* 写名字的房间里：翻桌上那本相册——一本真的册子举到面前，翻页时纸页从右边倒向左边 */
+var albumBook = null;
 ACTS.look_album = {
   name:'翻开桌上那本册子',
   tip:'把册子翻开',
   kind:'key', dur:2.4, tail:600,
-  begin:function(a){ a.st = { pg:0 }; setHeldItem(''); },
+  begin:function(a){
+    a.st = { pg:0 };
+    setHeldItem('');
+    if(albumBook){ camera.remove(albumBook); albumBook = null; }
+    // 摊开的册子：深色封皮 + 左右两页 + 中缝，右页上几行手写的黑字
+    albumBook = new T.Group();
+    albumBook.position.set(0.0, -0.255, -0.50);
+    albumBook.rotation.set(-0.52, 0, 0);
+    var cov = mat(0x241c18), pgm = mat(0xd8d2c0), pgm2 = mat(0xcfc8b4), ink = mat(0x3a342c);
+    part(albumBook, 0.34, 0.014, 0.24, 0, 0, 0, cov);                  // 封皮
+    part(albumBook, 0.155, 0.008, 0.215, -0.086, 0.012, -0.004, pgm);  // 左页
+    part(albumBook, 0.155, 0.008, 0.215,  0.086, 0.012, -0.004, pgm2); // 右页
+    part(albumBook, 0.008, 0.010, 0.215, 0, 0.013, -0.004, ink);       // 中缝
+    for(var ln=0; ln<5; ln++){                                          // 右页的一行行字
+      part(albumBook, 0.098 - (ln%3)*0.014, 0.003, 0.010, 0.078, 0.017, -0.058 + ln*0.024, ink);
+    }
+    for(var ln2=0; ln2<4; ln2++){                                       // 左页照片角上的一小片深色
+      part(albumBook, 0.040 + (ln2%2)*0.05, 0.004, 0.040, -0.100 + (ln2%2)*0.09, 0.018, -0.045 + Math.floor(ln2/2)*0.07, mat(0x5a5248));
+    }
+    // 正在翻的那一页：从右侧立起来倒向左边
+    var flip = new T.Group();
+    flip.position.set(0.086, 0.017, 0.0);
+    var fpg = new T.Mesh(BOX, pgm);
+    fpg.scale.set(0.155, 0.006, 0.215); fpg.position.set(0.0775, 0, 0);
+    flip.add(fpg);
+    albumBook.add(flip);
+    albumBook.userData.flip = flip;
+    camera.add(albumBook);
+  },
   tick:function(a){
     var p = a.p;
     HAND_FX.z  = -0.24*Math.min(1, p*2);
@@ -10047,12 +10124,19 @@ ACTS.look_album = {
     if(pg > a.st.pg){
       a.st.pg = pg;
       noise(0.09, 0.016, 2400, 'bandpass', 0.16);    // 翻页
+      var fl = albumBook && albumBook.userData.flip;
+      if(fl){
+        fl.rotation.x = 0; fl.rotation.z = 0;
+        tween(fl.rotation, { z:-3.05 }, 0.34, { ease:'out' });   // 纸页从右倒向左
+      }
     }
   },
-  done:function(){}
+  done:function(){
+    if(albumBook){ camera.remove(albumBook); albumBook = null; }
+  }
 };
 
-/* 小卖部窗口：接过那两包糖 */
+/* 小卖部窗口：接过那两包糖——糖真的递到手里，之后一直捏着，直到扔进垃圾桶 */
 ACTS.take_candy = {
   name:'接过糖',
   tip:'把手伸过去接',
@@ -10066,6 +10150,7 @@ ACTS.take_candy = {
     HAND_FX.rx = -0.30*e;
     if(p > 0.55 && !a.st.got){
       a.st.got = 1;
+      if(!heldCandy){ heldCandy = mkCandyPacks(); hands.r.add(heldCandy); }   // 两包糖到手里了
       noise(0.12, 0.018, 900, 'bandpass', 0.20);
       beep(520, 0.07, 'triangle', 0.008, {wet:0.3, tone:2000});
     }
