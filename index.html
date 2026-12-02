@@ -8,6 +8,15 @@
 <meta name="apple-mobile-web-app-title" content="吃席了">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#000000">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="apple-touch-startup-image" media="(device-width:430px) and (device-height:932px) and (-webkit-device-pixel-ratio:3)" href="splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width:428px) and (device-height:926px) and (-webkit-device-pixel-ratio:3)" href="splash-1284x2778.png">
+<link rel="apple-touch-startup-image" media="(device-width:393px) and (device-height:852px) and (-webkit-device-pixel-ratio:3)" href="splash-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width:390px) and (device-height:844px) and (-webkit-device-pixel-ratio:3)" href="splash-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:812px) and (-webkit-device-pixel-ratio:3)" href="splash-1125x2436.png">
+<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:2)" href="splash-828x1792.png">
+<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:667px) and (-webkit-device-pixel-ratio:2)" href="splash-750x1334.png">
 <title>吃席了</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -5176,23 +5185,23 @@ function buildStreet(){
     box(0.36,0.05,0.006, sx+1.9,1.05,sz+1.33, mat(0xd8d0b8), false);
     box(0.30,0.04,0.006, sx+1.9,0.95,sz+1.33, mat(0xd8d0b8), false);
     colliders.push({ x0:sx-1.6, x1:sx+1.6, z0:sz-1.2, z1:sz+1.14, y0:0, y1:2.8 });
-    insp(sx, 1.5, sz+1.3, 2.6, '小卖部',
-         ['深夜里唯一亮着的窗口。', '售货口里站着个女人，低着头翻账本。', '门口的小黑板上写着「赊账免谈」。']);
+    /* 小卖部不再放「按 E 看看」的查看：这里的互动就是跟老板娘说话，
+       以前那层查看文案会顶掉剧情对话，玩家点来点去只能看说明，剧情过不动 */
   })();
 
-  // 老板娘：站在售货口后面，隔着柜台低头翻账本——走近了就能跟她说话
+  // 老板娘：站在售货口后面、柜台边上，低头翻账本——走近了就能跟她说话
   (function(){
-    mkHuman({id:'shopgirl', x:-8.2, y:0, z:-18.42, ry:0,
+    mkHuman({id:'shopgirl', x:-8.2, y:0, z:-17.98, ry:0,
              shirt:0x4a3038, pants:0x2a2428, hair:0x201a16, skin:0xc8a488,
              fem:true, col:false, simple:true});
-    box(2.4,0.09,0.6, -8.2,0.86,-18.0, mat(0x3c332a), false);       // 柜台
-    box(0.10,0.86,0.10, -9.3,0.43,-18.0, mat(0x2c241c), false);
-    box(0.10,0.86,0.10, -7.1,0.43,-18.0, mat(0x2c241c), false);
-    box(0.26,0.34,0.18, -8.55,1.08,-18.0, texMat(TEX.cloth,1,1,0xb8a888), false);  // 账本
-    box(0.02,0.16,0.02, -8.42,1.10,-17.92, mat(0x2c241c), false);   // 笔
+    box(2.4,0.09,0.6, -8.2,0.86,-17.62, mat(0x3c332a), false);      // 柜台
+    box(0.10,0.86,0.10, -9.3,0.43,-17.62, mat(0x2c241c), false);
+    box(0.10,0.86,0.10, -7.1,0.43,-17.62, mat(0x2c241c), false);
+    box(0.26,0.34,0.18, -8.55,1.08,-17.62, texMat(TEX.cloth,1,1,0xb8a888), false);  // 账本
+    box(0.02,0.16,0.02, -8.42,1.10,-17.54, mat(0x2c241c), false);   // 笔
     // 柜台上两只玻璃糖罐
-    box(0.12,0.20,0.12, -7.85,1.01,-18.0, mat(0x5a6860), false);
-    box(0.10,0.16,0.10, -7.60,0.99,-18.0, mat(0x685840), false);
+    box(0.12,0.20,0.12, -7.85,1.01,-17.62, mat(0x5a6860), false);
+    box(0.10,0.16,0.10, -7.60,0.99,-17.62, mat(0x685840), false);
   })();
 
   // 路灯底下数钱的人：背对着你，叫也不应
@@ -11267,6 +11276,16 @@ $('btnDead').addEventListener('click', function(){ location.reload(); });
 $('btnCont').addEventListener('click', function(){
   tryFullscreen(true);
   continueGame();
+});
+/* iPhone 兜底：某些 iOS 环境（内嵌浏览器、竖屏自转布局）下，合成的 click 会丢，
+   点「开始游戏」没反应。直接在按钮上监听 touchend 手动触发一次 click，
+   preventDefault 掉原生合成，不会双开 */
+['btnStart','btnCont','btnSet','btnGear','btnAgain','btnDead','btnRestart','btnExit'].forEach(function(id){
+  var el = $(id); if(!el) return;
+  el.addEventListener('touchend', function(ev){
+    ev.preventDefault(); ev.stopPropagation();
+    el.click();
+  }, { passive:false });
 });
 /* 有存档就亮出「继续游戏」按钮，放在开始游戏下面 */
 if(readSave()){ $('btnCont').style.display = ''; }
