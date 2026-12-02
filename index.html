@@ -679,6 +679,7 @@ body.rot90{
   </div>
   <div id="menubtns">
     <button class="btn sm" id="btnMpGame">多 人 联 机</button>
+    <button class="btn sm" id="btnMpPvp" style="display:none">打 人 ： 开</button>
     <button class="btn sm" id="btnRestart">重 新 开 始</button>
     <button class="btn sm" id="btnExit">保 存 并 退 出</button>
   </div>
@@ -9642,7 +9643,7 @@ function tryPunch(){
     }});
   }});
   setTimeout(function(){
-    if(mg >= 0){                                            // 打中了同席玩家：闷响 + 把这一拳送过去
+    if(mg >= 0 && MP.pvpOn !== false){                      // 打中了同席玩家：闷响 + 把这一拳送过去（房主关了打人开关就不生效）
       padRumble(140, 0.85, 0.45);
       noise(0.14, 0.10, 300, 'lowpass', 0.80);
       beep(72, 0.16, 'square', 0.040, {slide:0.5, wet:0.3});
@@ -9663,7 +9664,7 @@ function startKick(){
   noise(0.18, 0.030, 700, 'bandpass', 0.32);           // 抬腿的风声
   padRumble(60, 0.35, 0.20);
   setTimeout(function(){
-    if(mg >= 0){
+    if(mg >= 0 && MP.pvpOn !== false){
       padRumble(180, 1.0, 0.5);
       noise(0.14, 0.10, 300, 'lowpass', 0.80);
       shakeT = Math.max(shakeT, 0.22);
@@ -9724,6 +9725,7 @@ function bossSlap(n, who){
   }, 300);
 }
 function thugKill(n){
+  if(MP.started){ mpSelfDeath(n); return; }   // 联机：席还在，不算局终——黑屏一下回出生点，不退房
   mode = 'dead';                       // 打错人了：这一局到此为止
   setHint(''); setGoal(''); setMarker(null);
   broFollow = false;
@@ -11949,7 +11951,7 @@ var MP = {
   players:[],                                                     // [{name, slot, g}]
   myName:'我', myGender:'f', slots:[],                            // slot 分配；g = 性别皮肤 f/m
   ghosts:{},                                                      // slot -> {fig, tx,tz,ty,yaw}
-  posT:0, started:false
+  posT:0, started:false, pvpOn:true          // pvpOn：房主的「打人开关」，关掉后拳脚对同席玩家无效
 };
 var mpFallT = -1;   // 我被打倒的倒地计时（-1 = 没倒）；倒地期间锁移动、视角跟着摔下去，之后再爬起来
 /* 性别选择：默认女生，点了就换（只影响联机时别人看到你的皮肤） */
@@ -12343,6 +12345,7 @@ function mpClientData(raw){
     else if(d.t==='P'){ for(var i=0;i<(d.ps||[]).length;i++) mpApplyPos(d.ps[i]); }
     else if(d.t==='hityou'){ mpSelfHit(); }
     else if(d.t==='fell'){ mpGhostFell(d); }
+    else if(d.t==='pvp'){ MP.pvpOn = !!d.on; mpPvpLabel(); if(MP.started) mpToast(d.on ? '房主打开了打人' : '房主关掉了打人 · 现在打不了人'); }
     else if(d.t==='left'){ if(MP.started) mpToast((d.name||'一位宾客')+' 退出了'); }
     else if(d.t==='joined'){ if(MP.started) mpToast((d.name||'一位宾客')+' 加入了'); }
   }catch(e){}
@@ -12551,6 +12554,7 @@ function mpSendHit(slot){
   /* 把这一拳递到被打的人头上：房主直接送达；客人托房主转交 */
   try{
     if(!MP.started) return;
+    if(MP.pvpOn === false) return;          // 房主关了打人开关：谁也打不了谁
     if(MP.isHost) mpDeliverHit(slot);
     else mpSend({t:'hit', slot:slot});
   }catch(e){}
@@ -12558,6 +12562,7 @@ function mpSendHit(slot){
 function mpDeliverHit(slot){
   /* 房主侧：slot 是谁就送到谁头上；打的是自己（房主自拳）就直接摔倒 */
   try{
+    if(MP.pvpOn === false) return;          // 房主终审：开关关着，这一拳到不了任何人头上
     if(slot === MP.mySlot){ mpSelfHit(); return; }
       for(var i=0;i<MP.players.length;i++){
         if(MP.players[i].slot === slot && MP.players[i].conn && MP.players[i].conn.open){
@@ -12600,6 +12605,51 @@ function mpFallView(){
   else if(t < 2.80){ var e3 = (t-1.95)/0.85, s2 = e3*e3*(3-2*e3); roll = 1.25*(1-s2); drop = -1.30*(1-s2); pitch = -0.16*(1-s2); }
   else { mpFallT = -1; return null; }
   return { d:drop, p:pitch, r:roll };
+}
+/* 联机时的「死」：单机打小混混是 deadcard 局终，联机里人还在席上——
+   挨那套全套的「被抡翻」演出，然后黑幕压下来、挪回这一幕的出生点、站起来接着玩。
+   mpFallT 走完整条倒地时间轴（摔→躺→撑起来），中途只把位置换掉，镜头是连续的 */
+function mpStepScene(i){
+  var sc = STORY[i] && STORY[i].sc;
+  while(!sc && i > 0){ i--; sc = STORY[i] && STORY[i].sc; }
+  return sc || '';
+}
+function mpSceneSpawn(){
+  for(var i = stepIdx; i >= 0; i--){
+    var s = STORY[i];
+    if(s && s.spawn && mpStepScene(i) === curScene) return s.spawn;
+  }
+  return (STORY[0] && STORY[0].spawn) || null;
+}
+function mpSelfDeath(n){
+  try{
+    if(n){ n.userData.noLook = true; tween(n.rotation, { y:Math.atan2(P.x - n.position.x, P.z - n.position.z) }, 0.22); }
+    noise(0.4, 0.05, 500, 'bandpass', 0.7);
+    beep(120, 0.3, 'sawtooth', 0.04, {slide:0.6, wet:0.5});
+    setTimeout(function(){                       // 一拳抡在脸上，视野栽向地面
+      padRumble(600, 1.0, 0.9);
+      noise(0.25, 0.18, 240, 'lowpass', 0.9);
+      beep(58, 0.4, 'square', 0.06, {slide:0.4});
+      shakeT = 1.6;
+    }, 430);
+    setTimeout(function(){
+      noise(1.3, 0.05, 200, 'lowpass', 0.6);
+      beep(46, 1.5, 'sine', 0.05, {slide:0.6, wet:0.5, tone:180});
+    }, 950);
+    mpFallT = 0;
+    var m = {t:'fell', slot:MP.mySlot};          // 全桌看见我倒下去
+    if(MP.isHost) mpSendAll(m); else mpSend(m);
+    setTimeout(function(){                       // 1.7s：黑幕 → 挪回出生点 → 掀开
+      try{ $('fade').classList.remove('clear'); }catch(e2){}
+      setTimeout(function(){
+        var sp = mpSceneSpawn();
+        if(sp){ P.x = sp[0]; P.z = sp[2]; if(sp[3] !== undefined) P.yaw = sp[3]; }
+        P.y = groundFn(P.x, P.z); P.vy = 0; P.pitch = 0;
+        try{ $('fade').classList.add('clear'); }catch(e2){}
+        mpToast('你被放倒了 · 回到这一幕的开头');
+      }, 320);
+    }, 1700);
+  }catch(e){}
 }
 /* ---- 幽灵人影：同席的人在你世界里长这样 ---- */
 function mpApplyPos(d){
@@ -12696,7 +12746,7 @@ function mpBegin(){
     try{ if(mode==='pause') closeMenu(); }catch(e2){}
     var first = !MP.started;                 // 已经在局里的人（收到重复 start / 中途入席）不再重启剧情
     MP.started=true; MP.on=true;
-    mpChip();
+    mpChip(); mpPvpShow();
     if(MP.isHost && first){ mpSendAll({t:'start'}); }
     if(first) startGame();
   }catch(e){}
@@ -12710,6 +12760,8 @@ function mpShutdown(){
     MP.mqtt=null; MP.mqttHostOn=false; MP.relayGuests={};
     MP.peer=null; MP.conns=[]; MP.hostConn=null; MP.started=false; MP.on=false;
     MP.players=[]; MP.slots=[]; MP.ghosts={};
+    MP.pvpOn=true;                           // 退房恢复默认：下一局打人开关重新由房主定
+    mpPvpShow();
     for(var k in MP.ghosts){}    // ghosts 已清
     try{ $('mpPanel').classList.remove('on'); }catch(e){}
     try{ $('mphome').style.display=''; $('mphost').style.display='none'; $('mpjoin').style.display='none'; $('mpright').style.display='none'; }catch(e){}
@@ -12735,6 +12787,22 @@ $('btnMpGame').addEventListener('click', function(){
   $('mpjoin').style.display='none'; $('mpright').style.display='none';
   mpMsg('');
 });
+/* 房主的「打人开关」：暂停菜单里那颗按钮，只有房主看得见。
+   关掉之后全桌的拳脚对同席玩家一律无效（打小混混的小拳头照旧）。
+   状态走 {t:'pvp'} 全桌同步，客人只收状态、面板上没有这颗开关 */
+function mpPvpLabel(){
+  try{ $('btnMpPvp').textContent = MP.pvpOn === false ? '打 人 ： 关' : '打 人 ： 开'; }catch(e){}
+}
+function mpPvpShow(){
+  try{ $('btnMpPvp').style.display = (MP.started && MP.isHost) ? '' : 'none'; mpPvpLabel(); }catch(e){}
+}
+$('btnMpPvp').addEventListener('click', function(){
+  ac(); uiClick();
+  MP.pvpOn = !(MP.pvpOn === false);
+  mpPvpShow();
+  mpSendAll({t:'pvp', on:MP.pvpOn !== false});
+  mpToast(MP.pvpOn !== false ? '打人已开启 · 拳脚对同席玩家生效' : '打人已关闭 · 谁也打不了谁');
+});
 $('btnMkRoom').addEventListener('click', function(){ ac(); uiClick(); mpCreate(); });
 $('btnJoin').addEventListener('click', function(){
   ac(); uiClick();
@@ -12756,6 +12824,7 @@ function openMenu(){
   if(document.exitPointerLock) document.exitPointerLock();
   clearTouchInput();                  // 菜单接管屏幕：清摇杆防「自动行走」
   mode = 'pause';
+  mpPvpShow();                        // 房主才有打人开关：每次进菜单都按当前身份刷新
   $('menu').classList.add('on');
 }
 function closeMenu(){
@@ -12961,7 +13030,7 @@ $('btnCont').addEventListener('click', function(){
 /* iPhone 兜底：某些 iOS 环境（内嵌浏览器、竖屏自转布局）下，合成的 click 会丢，
    点「开始游戏」没反应。直接在按钮上监听 touchend 手动触发一次 click，
    preventDefault 掉原生合成，不会双开 */
-['btnStart','btnCont','btnSet','btnGear','btnAgain','btnDead','btnRestart','btnExit','btnMP','btnMkRoom','btnJoin','btnMpBack','btnMpClose','btnMpGo','btnMpStart'].forEach(function(id){
+['btnStart','btnCont','btnSet','btnGear','btnAgain','btnDead','btnRestart','btnExit','btnMP','btnMkRoom','btnJoin','btnMpBack','btnMpClose','btnMpGo','btnMpStart','btnMpPvp'].forEach(function(id){
   var el = $(id); if(!el) return;
   el.addEventListener('touchend', function(ev){
     ev.preventDefault(); ev.stopPropagation();
