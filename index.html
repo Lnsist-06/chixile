@@ -11958,7 +11958,7 @@ function mpMakeSkin(g){
     var SKIN=0xdcb69c, SKIN_D=0xc9a186, HAIR=0x171116, HAIR_L=0x241a20,
         QIPAO=0x72222a, QIPAO_D=0x5c1b22, QIPAO_L=0x8a2c34,
         GOLD=0xc7a04c, LEG=0x201a18, SHOE=0x4a2018;
-    var HY=1.50, HW=0.24, HH=0.26, HD=0.22;
+    var HY=1.345, HW=0.24, HH=0.26, HD=0.22;
     /* 腿 + 鞋（鞋头+鞋跟两层） */
     vx(0.095,0.46,0.095,-0.07,0.23,0,LEG);
     vx(0.095,0.46,0.095, 0.07,0.23,0,LEG);
@@ -11979,7 +11979,7 @@ function mpMakeSkin(g){
     vx(0.024,0.024,0.02,-0,1.00,-0.10,GOLD);
     /* 立领 */
     vx(0.13,0.055,0.13,0,1.185,0.005,QIPAO_D);
-    vx(0.10,0.03,0.10,0,1.22,0.005,SKIN);               // 脖子
+    vx(0.11,0.10,0.11,0,1.185,0.005,SKIN);              // 脖子（加宽加长，头顶进下巴）
     /* 手臂：泡泡肩 → 袖 → 露腕 → 手 */
     vx(0.075,0.10,0.085,-0.155,1.12,0,QIPAO);
     vx(0.075,0.10,0.085, 0.155,1.12,0,QIPAO);
@@ -12006,9 +12006,9 @@ function mpMakeSkin(g){
     vx(0.07,0.065,0.035,-0.085,HY+0.09,-0.112,HAIR);    // 刘海·左
     vx(0.07,0.065,0.035, 0.085,HY+0.09,-0.112,HAIR);    // 刘海·右
     vx(0.26,0.16,0.075,0,HY+0.04,0.10,HAIR);            // 后脑 volume
-    vx(0.24,0.17,0.065,0,HY-0.11,0.115,HAIR);           // 披肩·上
-    vx(0.22,0.17,0.06,0,HY-0.27,0.125,HAIR_L);          // 披肩·中（亮一档做层次）
-    vx(0.185,0.15,0.055,0,HY-0.42,0.13,HAIR);           // 披肩·下（发梢收窄）
+    vx(0.24,0.17,0.065,0,HY-0.11,0.150,HAIR);           // 披肩·上（外移避开躯干）
+    vx(0.22,0.17,0.06,0,HY-0.27,0.165,HAIR_L);          // 披肩·中（亮一档做层次）
+    vx(0.185,0.15,0.055,0,HY-0.42,0.175,HAIR);          // 披肩·下（发梢收窄）
     vx(0.05,0.20,0.05,-(HW/2+0.02),HY+0.02,-0.03,HAIR); // 左鬓发（垂到肩前）
     vx(0.05,0.20,0.05, (HW/2+0.02),HY+0.02,-0.03,HAIR); // 右鬓发
     /* 小发饰：鬓边一朵金花 */
@@ -12018,7 +12018,7 @@ function mpMakeSkin(g){
     var SKIN=0xd6b294, SKIN_D=0xc19d80, HAIR=0x120e0c, HAIR_L=0x201916,
         JKT=0x2a3540, JKT_D=0x222b35, JKT_L=0x35434f,
         SHIRT=0xd8cfbc, PANT=0x23201d, PANT_L=0x302b27, SHOE=0x16120f;
-    var HY=1.54, HW=0.25, HH=0.27, HD=0.23;
+    var HY=1.375, HW=0.25, HH=0.27, HD=0.23;
     /* 腿（裤线亮一条）+ 鞋（鞋面+鞋底两层） */
     vx(0.13,0.64,0.135,-0.095,0.32,0,PANT);
     vx(0.13,0.64,0.135, 0.095,0.32,0,PANT);
@@ -12043,7 +12043,7 @@ function mpMakeSkin(g){
     vx(0.10,0.045,0.16, 0.115,1.125,0,JKT_L);
     vx(0.07,0.10,0.02,-0.045,1.155,-0.115,SHIRT);
     vx(0.07,0.10,0.02, 0.045,1.155,-0.115,SHIRT);
-    vx(0.09,0.035,0.10,0,1.215,0.005,SKIN);            // 脖子
+    vx(0.10,0.10,0.11,0,1.20,0.005,SKIN);               // 脖子（加宽加长，头顶进下巴）
     /* 手臂：袖 + 罗纹袖口（浅一档）+ 手 */
     vx(0.085,0.36,0.10,-0.225,0.955,0,JKT);
     vx(0.085,0.36,0.10, 0.225,0.955,0,JKT);
@@ -12068,6 +12068,38 @@ function mpMakeSkin(g){
     vx(0.05,0.11,0.05, (HW/2+0.02),HY+0.055,-0.02,HAIR);
     vx(0.26,0.12,0.06,0,HY+0.02,0.115,HAIR);            // 后脑
   }
+  /* ---- 手电筒：每个同席玩家手里都拿着一支 —— 机身 + 灯头 + 光锥 + 一盏真实小光点 ---- */
+  function addTorch(hx, hy){
+    var tg = new T.Group();
+    // 机身（深灰两节）+ 灯头（亮一圈）+ 灯口镜面（自发光似的暖白）
+    vx(0.045,0.10,0.05,0,0,0.02,0x2a2d31,tg);
+    vx(0.052,0.035,0.058,0,0.045,-0.008,0x3a3e43,tg);
+    vx(0.06,0.03,0.065,0,0.075,-0.016,0x555a60,tg);
+    var lens = new T.Mesh(BOX, new T.MeshBasicMaterial({color:0xfff1c8}));
+    lens.scale.set(0.05,0.02,0.02); lens.position.set(0,0.078,-0.045); tg.add(lens);
+    // 光锥：从灯口往前（-Z）张开，淡淡的暖白，加色混合
+    var CONE_L = 3.2;
+    var coneGeo = new T.ConeGeometry(0.85, CONE_L, 12, 1, true);
+    coneGeo.translate(0,-CONE_L/2,0);                    // 锥尖挪到原点，锥体往 -Y 张开
+    var beam = new T.Mesh(coneGeo, new T.MeshBasicMaterial({
+      color:0xffeec0, transparent:true, opacity:0.055,
+      blending:T.AdditiveBlending, depthWrite:false, side:T.DoubleSide, fog:false
+    }));
+    beam.rotation.x = Math.PI/2;                         // 张开方向转到 -Z（玩家面朝的方向）
+    beam.position.set(0,0.078,-0.05);
+    tg.add(beam);
+    // 一盏真实的小光点：让附近的地面/墙真的被照亮一点（人数最多 3 支，性能可控）
+    try{
+      var pl = new T.PointLight(0xffe6b8, 0.65, 7, 1.6);
+      pl.position.set(0,0.1,-0.5);
+      tg.add(pl);
+    }catch(e){}
+    // 手电斜握在手里：微微朝下往前
+    tg.position.set(hx, hy, -0.02);
+    tg.rotation.x = 0.5;
+    grp.add(tg);
+  }
+  if(g === 'f') addTorch(0.16, 0.80); else addTorch(0.225, 0.72);
   return grp;
 }
 function mpGenderOf(slot){
