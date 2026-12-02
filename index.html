@@ -6177,19 +6177,24 @@ function scheduleAmbTick(){
     }
     else if(n === 'kitchen'){
       /* 以前厨房/巷子漏在这张表外面：环境音从来不响，场景干得像哑巴。
-         厨房 = 碗碟轻碰 + 水滴 + 有人在暗处慢慢嚼东西；巷子 = 远处小孩笑 + 低语 */
-      if(roll < 0.28) clink();
-      else if(roll < 0.50) drip();
-      else if(roll < 0.68) chewing();
-      else if(roll < 0.86) nailScrape();
+         厨房 = 灶上还在咕嘟 + 有人在看不见的地方切菜 + 碗碟轻碰 + 水滴 */
+      if(roll < 0.20) clink();
+      else if(roll < 0.36) drip();
+      else if(roll < 0.50) chewing();
+      else if(roll < 0.62) nailScrape();
+      else if(roll < 0.76) knifeChop();
+      else if(roll < 0.90) potBlip();
       else whisper();
     }
     else if(n === 'alley'){
-      if(roll < 0.28) childLaugh();
-      else if(roll < 0.52) whisper();
-      else if(roll < 0.74) creep();
-      else if(roll < 0.90) nailScrape();
-      else clink();
+      /* 巷子 = 自己滚远的易拉罐 + 贴地刮过的纸钱 + 远处狗呜咽 + 小孩笑 + 低语 */
+      if(roll < 0.18) childLaugh();
+      else if(roll < 0.34) whisper();
+      else if(roll < 0.48) creep();
+      else if(roll < 0.60) nailScrape();
+      else if(roll < 0.74) canRoll();
+      else if(roll < 0.88) paperFlutter();
+      else dogWhine();
     }
     else if(n === 'yard'){
       if(roll < 0.35) drip();
@@ -6323,6 +6328,87 @@ function whisper(){
         noise(0.15 + Math.random()*0.13, 0.012 + Math.random()*0.008,
               760 + Math.random()*1500, 'bandpass', 0.9, p * (0.8 + Math.random()*0.2));
       }, i*165 + Math.random()*70);
+    })(i);
+  }
+}
+
+/* ---- 厨房 / 巷子的专属环境音 ---- */
+/* 厨房：案板上闷闷的几声刀响——有人在你看不见的地方切东西，节奏不匀 */
+function knifeChop(){
+  if(!cfg.sfx) return;
+  var n = 2 + (Math.random()*3|0);
+  var side = Math.random() < 0.5 ? -1 : 1;
+  for(var i=0;i<n;i++){
+    (function(i){
+      setTimeout(function(){
+        noise(0.07, 0.024, 900 + Math.random()*220, 'bandpass', 0.15, side*0.5);
+        beep(120 + Math.random()*30, 0.09, 'sine', 0.016, {slide:0.55, wet:0.2, tone:500, pan:side*0.5});
+      }, i*(280 + Math.random()*160));
+    })(i);
+  }
+}
+/* 厨房：灶上那锅东西还在咕嘟——一声一声的闷泡，拖着一缕慢慢起来的蒸汽嘶声 */
+function potBlip(){
+  if(!cfg.sfx) return;
+  var a = ac(), b = aBus(); if(!a || !b) return;
+  try{
+    var t0 = a.currentTime;
+    var n = 3 + (Math.random()*4|0);
+    var side = Math.random() < 0.5 ? -1 : 1;
+    for(var i=0;i<n;i++){
+      beep(70 + Math.random()*25, 0.13, 'sine', 0.014,
+           {slide:0.5, wet:0.25, tone:260, delay:i*(420 + Math.random()*300), pan:side*0.45});
+    }
+    var src = a.createBufferSource(); src.buffer = noiseBuffer(a); src.loop = true;
+    var lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1600;
+    var g = a.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(0.011, t0 + 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.0);
+    src.connect(lp); lp.connect(g);
+    if(a.createStereoPanner){
+      var pn = a.createStereoPanner(); pn.pan.value = side*0.35;
+      g.connect(pn); pn.connect(b.master);
+    } else g.connect(b.master);
+    var w = a.createGain(); w.gain.value = 0.3; g.connect(w); w.connect(b.verb);
+    src.start(t0); src.stop(t0 + 2.05);
+  }catch(e){}
+}
+/* 巷子：一只易拉罐被踢翻，当啷当啷滚远——可你没踢它，它自己滚的 */
+function canRoll(){
+  if(!cfg.sfx) return;
+  var side = Math.random() < 0.5 ? -1 : 1;
+  var n = 4 + (Math.random()*3|0);
+  for(var i=0;i<n;i++){
+    (function(i){
+      setTimeout(function(){
+        var k = 1 - i/(n + 1);                       // 越滚越远越来越轻
+        var pp = clamp(side*(0.4 + i*0.12), -1, 1);  // 滚动方向沿声像滑出去
+        beep(1900 + Math.random()*900, 0.10, 'square', 0.010*k + 0.002, {slide:0.4, wet:0.5, tone:6000, pan:pp});
+        beep(320, 0.06, 'triangle', 0.006*k + 0.001, {slide:0.7, wet:0.3, tone:1800, pan:pp});
+      }, i*210 + Math.random()*90);
+    })(i);
+  }
+}
+/* 巷子：远处一声狗呜咽，拖得很长、一路往下掉——不像是冲着人叫的 */
+function dogWhine(){
+  if(!cfg.sfx) return;
+  var f = 380 + Math.random()*120;
+  var side = Math.random() < 0.5 ? -1 : 1;
+  beep(f, 1.4, 'sawtooth', 0.008, {slide:0.45, wet:0.85, tone:900, pan:side*0.6});
+  beep(f*1.5, 0.9, 'sine', 0.005, {slide:0.5, wet:0.8, tone:1400, pan:side*0.6, delay:350});
+}
+/* 巷子：一沓纸钱被风贴着地面刮过去，沙沙几声，方向说不准 */
+function paperFlutter(){
+  if(!cfg.sfx) return;
+  var side = Math.random() < 0.5 ? -1 : 1;
+  var n = 2 + (Math.random()*3|0);
+  for(var i=0;i<n;i++){
+    (function(i){
+      setTimeout(function(){
+        noise(0.30 + Math.random()*0.25, 0.014, 2400 + Math.random()*800,
+              'bandpass', 0.45, side*(0.5 + Math.random()*0.4));
+      }, i*380 + Math.random()*150);
     })(i);
   }
 }
