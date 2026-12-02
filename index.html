@@ -12058,9 +12058,8 @@ function mpRenderList(listId){
     var p=MP.players[i];
     h+='<div class="mppl on"><span class="dot"></span>'+(p.name||'宾客')+(p.g==='m'?' ♂':' ♀')+(p.slot===0?'<span class="tag">房主</span>':'')+'</div>';
   }
-  for(var k=MP.players.length;k<8;k++){
-    h+='<div class="mppl"><span class="dot"></span>空 位</div>';
-  }
+  var empty=8-MP.players.length;
+  if(empty>0) h+='<div class="mppl"><span class="dot"></span>还 有 '+empty+' 个 空 位</div>';
   el.innerHTML=h;
 }
 function mpRoster(){
