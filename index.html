@@ -3286,7 +3286,50 @@ function buildHall(){
     // 遗照：黑框、浸过水的照片、顶上的黑纱
     box(0.50,0.62,0.05, ax,1.42,az-0.16, mat(0x14120f), false);
     box(0.42,0.54,0.02, ax,1.42,az-0.135, mat(0x9a968c), false);
-    box(0.30,0.34,0.012, ax,1.45,az-0.121, mat(0x6d6a62), false);     // 脸糊成一团
+    // 遗照的脸：单独一份材质。凑近盯着看，糊掉的五官里会浮出两只眼睛，
+    // 眼珠跟着人慢慢挪；盯够三秒，它猛地把眼珠摆回正中、彻底睁开——
+    // 一声低语贴着耳朵响起，然后又沉回糊里，像什么都没发生过。
+    var pfFace = box(0.30,0.34,0.013, ax,1.45,az-0.121,
+                     new T.MeshPhongMaterial({color:0x6d6a62, specular:0x141414, shininess:14}), false);
+    var pfEyeMat = new T.MeshPhongMaterial({color:0x17130f, transparent:true, opacity:0, depthWrite:false});
+    var pfEyes = [-0.055, 0.055].map(function(dx){
+      var e = new T.Mesh(BOX, pfEyeMat);
+      e.scale.set(0.056, 0.026, 0.013);
+      e.position.set(ax+dx, 1.512, az-0.114);
+      e.userData.noShadow = true;          // 透明眼珠也去投影：不然影子是实心黑块
+      root.add(e);
+      return e;
+    });
+    var pfState = { stare:0, flash:0, cool:0 };
+    HALL_FX.push(function(dt){
+      var st = pfState;
+      var close = P.z > az - 0.4 && P.z < az + 4.2 && Math.abs(P.x - ax) < 1.8;
+      if(close) st.stare += dt;
+      else st.stare = Math.max(0, st.stare - dt*1.8);
+      if(st.flash > 0){
+        /* 睁眼瞬间：眼珠猛地摆回正中、完全睁开，照片的对比度也提一档 */
+        st.flash -= dt;
+        pfEyeMat.opacity = 1;
+        pfFace.material.color.setHex(0x8d887c);
+        for(var ei=0; ei<2; ei++) pfEyes[ei].position.x = ax + (ei===0 ? -0.055 : 0.055);
+        if(st.flash <= 0){ st.stare = 0; st.cool = 9; pfFace.material.color.setHex(0x6d6a62); }
+        return;
+      }
+      if(st.cool > 0) st.cool -= dt;
+      if(close && st.stare > 3.2 && st.cool <= 0){
+        st.flash = 0.9;
+        whisper(); heartbeat();
+        noise(0.4, 0.026, 2100, 'bandpass', 0.6);
+        return;
+      }
+      /* 平时：盯得越久，眼睛浮得越清楚，眼珠跟着人慢慢挪 */
+      pfEyeMat.opacity = Math.min(0.82, (st.stare/1.5) * 0.82);
+      var wantX = close ? clamp((P.x - ax)*0.05, -0.045, 0.045) : 0;
+      for(var ej=0; ej<2; ej++){
+        var bx = ax + (ej===0 ? -0.055 : 0.055);
+        pfEyes[ej].position.x += ((bx + wantX) - pfEyes[ej].position.x) * Math.min(1, dt*3.2);
+      }
+    });
     box(0.30,0.11,0.012, ax,1.225,az-0.121, mat(0x3a3833), false);    // 衣服
     box(0.56,0.10,0.02, ax,1.755,az-0.15, mat(0x1a1714), false);      // 黑纱
     box(0.30,0.05,0.012, ax,1.655,az-0.152, mat(0xd8d2c2), false);    // 挽联
@@ -6404,13 +6447,15 @@ function scheduleAmbTick(){
       else if(roll < 0.55) chewing();
       else if(roll < 0.72) nailScrape();
       else if(roll < 0.86) chairDrag();
-      else whisper();
+      else if(roll < 0.92) whisper();
+      else knock3();
     }
     else if(n === 'corridor'){
       if(roll < 0.35) drip();
       else if(roll < 0.58) childLaugh();
-      else if(roll < 0.78) whisper();
-      else nailScrape();
+      else if(roll < 0.76) whisper();
+      else if(roll < 0.90) nailScrape();
+      else knock3();
     }
     else if(n === 'stairs'){
       if(roll < 0.4) creep();
@@ -6432,8 +6477,9 @@ function scheduleAmbTick(){
       else if(roll < 0.50) chewing();
       else if(roll < 0.62) nailScrape();
       else if(roll < 0.76){ var ks = Math.random() < 0.5 ? -1 : 1; knifeChop(ks); vegChop(ks); }
-      else if(roll < 0.90) potBlip();
-      else whisper();
+      else if(roll < 0.88) potBlip();
+      else if(roll < 0.94) whisper();
+      else knock3();
     }
     else if(n === 'alley'){
       /* 巷子 = 自己滚远的易拉罐 + 贴地刮过的纸钱 + 远处狗呜咽 + 小孩笑 + 低语 */
@@ -6450,8 +6496,9 @@ function scheduleAmbTick(){
       if(roll < 0.30) creep();
       else if(roll < 0.58) whisper();
       else if(roll < 0.78) drip();
-      else if(roll < 0.92) nailScrape();
-      else childLaugh();
+      else if(roll < 0.90) nailScrape();
+      else if(roll < 0.96) childLaugh();
+      else knock3();
     }
     else if(n === 'yard'){
       if(roll < 0.35) drip();
@@ -6488,6 +6535,26 @@ function drip(){ beep(1200 + Math.random()*300, 0.09, 'sine', 0.018, {slide:0.35
 function creep(){ noise(1.4, 0.015, 260, 'lowpass', 0.6); }
 function farCar(){ noise(2.2, 0.018, 320, 'lowpass', 0.5); beep(120, 1.6, 'sine', 0.010, {slide:0.8, wet:0.6}); }
 function busRattle(){ noise(0.5, 0.018, 240, 'bandpass', 0.25); }
+
+/* 敲三下：黑暗里有人隔着木板/窗棂叩你，两快一慢；你还没回神，
+   背对你的另一侧又轻轻应了一声——像两个看不见的人在隔着你的脑袋传话 */
+function knock3(){
+  if(!cfg.sfx) return;
+  var s = Math.random() < 0.5 ? -1 : 1;
+  var hits = [0, 0.20 + Math.random()*0.06, 0.58 + Math.random()*0.14];
+  for(var i=0; i<hits.length; i++){
+    (function(dl, sd){
+      setTimeout(function(){
+        beep(78 + Math.random()*26, 0.14, 'sine', 0.050, {slide:0.42, wet:0.7, tone:420, pan:sd*0.85});
+        noise(0.08, 0.026, 850, 'bandpass', 0.45, sd*0.8);
+      }, dl*1000);
+    })(hits[i], s);
+  }
+  setTimeout(function(){
+    beep(66 + Math.random()*18, 0.17, 'sine', 0.038, {slide:0.36, wet:0.8, tone:360, pan:-s*0.9});
+    noise(0.10, 0.020, 640, 'bandpass', 0.5, -s*0.85);
+  }, (1.9 + Math.random()*1.1) * 1000);
+}
 
 /* ---- 更瘆人的环境人体音 ---- */
 /* 有人在黑暗里很慢地咀嚼，牙齿碰牙齿 */
