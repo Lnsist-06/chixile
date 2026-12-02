@@ -5896,15 +5896,23 @@ function beep(freq, dur, type, vol, opt){
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.linearRampToValueAtTime(peak, t0 + Math.min(0.014, d * 0.5));
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-    o.connect(f); f.connect(g); g.connect(b.master);
+    o.connect(f); f.connect(g);
+    /* opt.pan：左右声道定位（-1 左耳 1 右耳）。低语、小孩笑这类音效钉在
+       一侧耳边，比居中响要瘆人得多——像有人就贴着你半边脑袋说话 */
+    if(opt.pan && a.createStereoPanner){
+      var pn = a.createStereoPanner(); pn.pan.value = clamp(opt.pan, -1, 1);
+      g.connect(pn); pn.connect(b.master);
+    } else {
+      g.connect(b.master);
+    }
     var w = a.createGain(); w.gain.value = opt.wet === undefined ? 0.30 : opt.wet;
     g.connect(w); w.connect(b.verb);
     o.start(t0); o.stop(t0 + d + 0.04);
   }catch(e){}
 }
 
-/* 噪声：可指定滤波类型与包络 */
-function noise(dur, vol, filt, type, wet){
+/* 噪声：可指定滤波类型与包络；pan 可选（-1 左 .. 1 右），不传就居中 */
+function noise(dur, vol, filt, type, wet, pan){
   if(!cfg.sfx) return;
   var a = ac(), b = aBus(); if(!a || !b) return;
   try{
@@ -5922,7 +5930,13 @@ function noise(dur, vol, filt, type, wet){
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.linearRampToValueAtTime(v, t0 + Math.min(0.03, d*0.25));
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-    src.connect(bq); bq.connect(g); g.connect(b.master);
+    src.connect(bq); bq.connect(g);
+    if(pan && a.createStereoPanner){
+      var pn = a.createStereoPanner(); pn.pan.value = clamp(pan, -1, 1);
+      g.connect(pn); pn.connect(b.master);
+    } else {
+      g.connect(b.master);
+    }
     var w = a.createGain(); w.gain.value = wet === undefined ? 0.26 : wet;
     g.connect(w); w.connect(b.verb);
     src.start(t0); src.stop(t0 + d + 0.05);
@@ -6161,6 +6175,22 @@ function scheduleAmbTick(){
       else if(roll < 0.80) creep();
       else nailScrape();
     }
+    else if(n === 'kitchen'){
+      /* 以前厨房/巷子漏在这张表外面：环境音从来不响，场景干得像哑巴。
+         厨房 = 碗碟轻碰 + 水滴 + 有人在暗处慢慢嚼东西；巷子 = 远处小孩笑 + 低语 */
+      if(roll < 0.28) clink();
+      else if(roll < 0.50) drip();
+      else if(roll < 0.68) chewing();
+      else if(roll < 0.86) nailScrape();
+      else whisper();
+    }
+    else if(n === 'alley'){
+      if(roll < 0.28) childLaugh();
+      else if(roll < 0.52) whisper();
+      else if(roll < 0.74) creep();
+      else if(roll < 0.90) nailScrape();
+      else clink();
+    }
     else if(n === 'yard'){
       if(roll < 0.35) drip();
       else if(roll < 0.55) creep();
@@ -6202,12 +6232,13 @@ function busRattle(){ noise(0.5, 0.018, 240, 'bandpass', 0.25); }
 function chewing(){
   if(!cfg.sfx) return;
   var n = 3 + (Math.random()*3|0);
+  var side = Math.random() < 0.5 ? -1 : 1;          // 嚼东西的人站在某一侧的黑里
   for(var i=0;i<n;i++){
     (function(i){
       setTimeout(function(){
         noise(0.10 + Math.random()*0.08, 0.020 + Math.random()*0.010,
-              420 + Math.random()*260, 'bandpass', 0.28);
-        beep(90 + Math.random()*40, 0.07, 'sine', 0.007, {wet:0.2, tone:300});
+              420 + Math.random()*260, 'bandpass', 0.28, side*0.55);
+        beep(90 + Math.random()*40, 0.07, 'sine', 0.007, {wet:0.2, tone:300, pan:side*0.55});
       }, i*230 + Math.random()*80);
     })(i);
   }
@@ -6228,7 +6259,11 @@ function nailScrape(){
     // 音高缓慢往下走，像指甲打滑
     bp.frequency.setValueAtTime(2600, t0);
     bp.frequency.exponentialRampToValueAtTime(1100, t0+d);
-    src.connect(bp); bp.connect(g); g.connect(b.master);
+    src.connect(bp); bp.connect(g);
+    if(a.createStereoPanner){
+      var pn = a.createStereoPanner(); pn.pan.value = (Math.random() < 0.5 ? -1 : 1) * 0.6;
+      g.connect(pn); pn.connect(b.master);
+    } else g.connect(b.master);
     var w = a.createGain(); w.gain.value = 0.5; g.connect(w); w.connect(b.verb);
     src.start(t0); src.stop(t0+d+0.05);
   }catch(e){}
@@ -6237,11 +6272,12 @@ function nailScrape(){
 function childLaugh(){
   if(!cfg.sfx) return;
   var n = 4 + (Math.random()*3|0);
+  var side = Math.random() < 0.5 ? -1 : 1;          // 笑声钉在一边：转头去看又什么都没有
   for(var i=0;i<n;i++){
     (function(i){
       setTimeout(function(){
         beep(520 + i*36 + (Math.random()*50-25), 0.16, 'triangle', 0.006,
-             {slide:0.86, wet:0.85, tone:1800});
+             {slide:0.86, wet:0.85, tone:1800, pan:side*0.7});
       }, i*175);
     })(i);
   }
@@ -6274,15 +6310,18 @@ function stinger(){
     noise(0.5, 0.05, 1800, 'highpass', 0.3);
   }catch(e){}
 }
-/* 听不清的低语：几个带通噪声音节，像有人在很近的地方说话但你分辨不出字 */
+/* 听不清的低语：几个带通噪声音节，像有人在很近的地方说话但你分辨不出字。
+   整段钉在随机一侧耳边，音节间还有细微的方位抖动——转头去找，那边没人 */
 function whisper(){
   if(!cfg.sfx) return;
   var n = 2 + (Math.random()*3|0);
+  var side = Math.random() < 0.5 ? -1 : 1;
+  var p = side * (0.55 + Math.random()*0.35);
   for(var i=0;i<n;i++){
     (function(i){
       setTimeout(function(){
-        noise(0.15 + Math.random()*0.13, 0.009 + Math.random()*0.007,
-              760 + Math.random()*1500, 'bandpass', 0.9);
+        noise(0.15 + Math.random()*0.13, 0.012 + Math.random()*0.008,
+              760 + Math.random()*1500, 'bandpass', 0.9, p * (0.8 + Math.random()*0.2));
       }, i*165 + Math.random()*70);
     })(i);
   }
@@ -11600,6 +11639,9 @@ function updateHaunt(dt){
       }
       if(hands.torch) hands.torch.intensity = TORCH_BASE;
       noise(0.08, 0.045, 1800, 'highpass', 0.3);
+      // 电来了，但总有一盏灯没缓过来——孤零零地闪一两秒才稳，
+      // 像老灯管接触不良，也像刚才「断掉」的东西还没完全回去
+      if(flickLights.length) flickLight(flickLights[(Math.random()*flickLights.length)|0], 1.1 + Math.random()*1.2);
     }
   }
 
