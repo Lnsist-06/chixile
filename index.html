@@ -667,9 +667,9 @@ body.rot90{
   </div>
 </div></div>
 <div id="mpPanel"><div id="mpbox">
-  <h3>多 人 联 机</h3>
+  <h3>多 人 联 机 <span style="font-size:10px;color:#6d6253;letter-spacing:.1em">r5 · WiFi/流量均可</span></h3>
   <div id="mphome">
-    <div id="mpsub">同一 WiFi / 外网都能联（数据直连）。<br>最多 4 人一桌，房主开局。剧情各过各的：谁推到哪就在哪，同章节的能互相看见。</div>
+    <div id="mpsub">同一 WiFi / 外网都能联。最多 4 人一桌，房主开局。<br>直连打洞失败会自动切云端中继，跨网（WiFi↔流量）也通。</div>
     <div class="mpg"><span>你 的 名 字</span>
       <input id="mpName" maxlength="6" placeholder="最多 6 个字">
     </div>
@@ -11902,17 +11902,18 @@ function mpMsg(t){
   for(var i=1;i<=3;i++){ var el=$('mpmsg'+i); if(el) el.textContent=t||''; }
 }
 function mpLoadPeer(){
-  /* 按需动态加载 PeerJS（信令只用来「敲门」，真正的数据走设备直连 —— 同一网内不出路由器） */
+  /* 按需动态加载 PeerJS（信令只用来「敲门」，真正的数据走设备直连 —— 同一网内不出路由器）
+     CDN 用国内镜像优先：unpkg/jsdelivr 在部分网络（公司/代理环境）下被挡，换 bootcdn/staticfile 兜底 */
   return new Promise(function(res, rej){
     try{
       if(window.Peer) return res();
       var s=document.createElement('script');
-      s.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+      s.src='https://cdn.bootcdn.net/ajax/libs/peerjs/1.5.4/peerjs.min.js';
       s.onload=function(){ res(); };
       s.onerror=function(){
         s.remove();
         var s2=document.createElement('script');
-        s2.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+        s2.src='https://cdn.staticfile.org/peerjs/1.5.4/peerjs.min.js';
         s2.onload=function(){ res(); };
         s2.onerror=function(){ rej(new Error('CDN 加载失败')); };
         document.head.appendChild(s2);
@@ -11942,12 +11943,12 @@ function mpLoadMqtt(){
     try{
       if(window.mqtt) return res();
       var s=document.createElement('script');
-      s.src='https://unpkg.com/mqtt/dist/mqtt.min.js';
+      s.src='https://cdn.bootcdn.net/ajax/libs/mqtt/4.3.7/mqtt.min.js';
       s.onload=function(){ res(); };
       s.onerror=function(){
         s.remove();
         var s2=document.createElement('script');
-        s2.src='https://cdn.jsdelivr.net/npm/mqtt/dist/mqtt.min.js';
+        s2.src='https://cdn.staticfile.org/mqtt/4.3.7/mqtt.min.js';
         s2.onload=function(){ res(); };
         s2.onerror=function(){ rej(new Error('中继组件加载失败')); };
         document.head.appendChild(s2);
@@ -11962,9 +11963,12 @@ function mpMqttConnect(){
     mpLoadMqtt().then(function(){
       try{
         var cid='chixi'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+        /* mqtt v4 必须显式给 broker 地址；servers 数组做主备，path 固定 /mqtt */
         var cli=window.mqtt.connect({
+          servers:[{host:'broker.emqx.io',port:8084,protocol:'wss'},{host:'broker-cn.emqx.io',port:8084,protocol:'wss'}],
+          path:'/mqtt',
           clientId:cid, clean:true, reconnectPeriod:2000, connectTimeout:6000,
-          will:{topic:'chixi/mp/'+MP.code+'/up', payload:'{"t":"relaybye","from":"'+cid+'"}', qos:0, retain:false}
+          will:{topic:'chixi/mp/'+MP.code+'/up', payload:JSON.stringify({t:'relaybye',from:cid}), qos:0, retain:false}
         });
         var done=false;
         var failTmr=setTimeout(function(){
