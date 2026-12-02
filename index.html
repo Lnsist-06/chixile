@@ -281,6 +281,12 @@ body.rot90{
   padding:5px 10px;font-size:11px;color:#c9bda6;letter-spacing:.12em;line-height:1.5;
   pointer-events:none;white-space:pre-line}
 #mpChip.on{display:block}
+/* 联机事件提示条：谁退出了/房主关房了/谁加入了，游戏画面上方淡入淡出 */
+#mpToast{position:fixed;left:50%;top:calc(52px*var(--tbscale,1));transform:translateX(-50%);
+  z-index:31;background:rgba(8,6,5,.72);border:1px solid rgba(192,67,47,.42);border-radius:6px;
+  padding:7px 16px;font-size:12px;color:#d8c9ae;letter-spacing:.14em;line-height:1.5;
+  opacity:0;transition:opacity .45s;pointer-events:none;white-space:nowrap;max-width:86vw;text-overflow:ellipsis;overflow:hidden}
+#mpToast.on{opacity:1}
 /* 右上角的设置入口：进游戏之后才出现（封面上用开始按钮下面的那个设置） */
 #btnGear{position:fixed;right:calc(14px*var(--tbscale,1));top:calc(12px*var(--tbscale,1));z-index:31;
   width:calc(42px*var(--tbscale,1));height:calc(42px*var(--tbscale,1));border-radius:50%;
@@ -645,6 +651,7 @@ body.rot90{
     </div>
   </div>
   <div id="menubtns">
+    <button class="btn sm" id="btnMpGame">多 人 联 机</button>
     <button class="btn sm" id="btnRestart">重 新 开 始</button>
     <button class="btn sm" id="btnExit">保 存 并 退 出</button>
   </div>
@@ -691,6 +698,7 @@ body.rot90{
   </div>
 </div></div>
 <div id="mpChip"></div>
+<div id="mpToast"></div>
 <div id="endcard">
   <div class="big">我 醒 了</div>
   <div class="p">这 是 我 的 梦</div>
@@ -11832,6 +11840,17 @@ function mpChip(){
     el.classList.add('on');
   }catch(e){}
 }
+var mpToastTmr = null;
+function mpToast(txt){
+  /* 游戏画面上方的联机事件提示：谁退出了、房主关房了…淡入 3 秒后淡出 */
+  try{
+    var el=$('mpToast');
+    el.textContent=txt;
+    el.classList.add('on');
+    if(mpToastTmr) clearTimeout(mpToastTmr);
+    mpToastTmr=setTimeout(function(){ el.classList.remove('on'); }, 3000);
+  }catch(e){}
+}
 /* ---- 房主：创建房间 ---- */
 function mpCreate(){
   mpMsg('正在创建房间…');
@@ -11857,7 +11876,7 @@ function mpCreate(){
         MP.slots.push(slot);
         MP.players.push({name:'宾客', slot:slot, conn:conn});
         MP.conns.push(conn);
-        try{ conn.send(JSON.stringify({t:'welcome', slot:slot, code:MP.code})); }catch(e){}
+        try{ conn.send(JSON.stringify({t:'welcome', slot:slot, code:MP.code, started:MP.started})); }catch(e){}
         mpRoster(); mpRenderList('mpList'); mpChip();
       });
       conn.on('data', function(d){ mpHostData(conn, d); });
@@ -11876,10 +11895,13 @@ function mpHostDrop(conn){
     for(var i=0;i<MP.players.length;i++){ if(MP.players[i].conn===conn){ pi=i; break; } }
     if(pi<0) return;
     var slot=MP.players[pi].slot;
+    var pname=MP.players[pi].name||'一位宾客';
     MP.players.splice(pi,1);
     var ci=MP.conns.indexOf(conn); if(ci>=0) MP.conns.splice(ci,1);
     MP.slots=MP.slots.filter(function(s){ return s!==slot; });
     delete MP.ghosts[slot];
+    /* 通知剩下的桌友：谁退了 */
+    if(MP.started){ mpSendAll({t:'left', name:pname}); mpToast(pname+' 退出了'); }
     mpRoster(); mpRenderList('mpList'); mpChip();
   }catch(e){}
 }
@@ -11887,11 +11909,16 @@ function mpHostData(conn, raw){
   try{
     var d=typeof raw==='string'? JSON.parse(raw): raw;
     if(d.t==='hi'){
-      for(var i=0;i<MP.players.length;i++){ if(MP.players[i].conn===conn){ MP.players[i].name=(d.name||'宾客').slice(0,6); MP.players[i].g=(d.g==='m'?'m':'f'); break; } }
+      var joinedName='';
+      for(var i=0;i<MP.players.length;i++){ if(MP.players[i].conn===conn){ MP.players[i].name=(d.name||'宾客').slice(0,6); MP.players[i].g=(d.g==='m'?'m':'f'); joinedName=MP.players[i].name; break; } }
       mpRoster(); mpRenderList('mpList');
+      /* 游戏中途有人入席：全桌（含房主）都喊一嗓子 */
+      if(MP.started && joinedName){ mpSendAll({t:'joined', name:joinedName}); mpToast(joinedName+' 加入了'); }
     }
     else if(d.t==='p' && MP.started){                          // 客机位置 → 转发给全桌
-      d.slot=-1; var s2=JSON.stringify({t:'P', ps:[d]});
+      /* 保留原始 slot 转发并本地应用——以前这里把 slot 改成 -1，房主眼里所有客机
+         挤成一个幽灵，出拳按 -1 找不到人，房主的拳头就永远打不到人 */
+      var s2=JSON.stringify({t:'P', ps:[d]});
       for(var j=0;j<MP.conns.length;j++){ if(MP.conns[j]!==conn && MP.conns[j].open) MP.conns[j].send(s2); }
       mpApplyPos(d);
     }
@@ -11923,7 +11950,7 @@ function mpJoin(code){
         uiClick();
       });
       conn.on('data', function(d){ mpClientData(d); });
-      conn.on('close', function(){ mpMsg('房主解散了房间。'); mpShutdown(true); });
+      conn.on('close', function(){ if(MP.started) mpToast('房主关闭了房间'); mpMsg('房主解散了房间。'); mpShutdown(true); });
       conn.on('error', function(){ mpMsg('连接失败：房号不对，或者房主已经关了。'); });
     });
     peer.on('error', function(){
@@ -11935,8 +11962,8 @@ function mpClientData(raw){
   try{
     var d=typeof raw==='string'? JSON.parse(raw): raw;
     if(d.t==='full'){ mpMsg('这张桌坐满了（最多 4 人）。'); return; }
-    if(d.t==='bye'){ mpMsg('房主解散了房间。'); mpShutdown(); return; }
-    if(d.t==='welcome'){ MP.mySlot=d.slot; }
+    if(d.t==='bye'){ if(MP.started) mpToast('房主关闭了房间'); mpMsg('房主解散了房间。'); mpShutdown(); return; }
+    if(d.t==='welcome'){ MP.mySlot=d.slot; if(d.started){ mpBegin(); } }   // 游戏中途入席：连上就直接进
     else if(d.t==='lobby'){
       MP.players=d.ps||[];
       mpRenderList('mpList2');
@@ -11946,6 +11973,8 @@ function mpClientData(raw){
     else if(d.t==='P'){ for(var i=0;i<(d.ps||[]).length;i++) mpApplyPos(d.ps[i]); }
     else if(d.t==='hityou'){ mpSelfHit(); }
     else if(d.t==='fell'){ mpGhostFell(d); }
+    else if(d.t==='left'){ if(MP.started) mpToast((d.name||'一位宾客')+' 退出了'); }
+    else if(d.t==='joined'){ if(MP.started) mpToast((d.name||'一位宾客')+' 加入了'); }
   }catch(e){}
 }
 /* ---- 同席玩家的皮肤：正经的体素小人，比 NPC 黑影精致一截 ----
@@ -12269,10 +12298,12 @@ function mpFrame(dt){
 function mpBegin(){
   try{
     $('mpPanel').classList.remove('on');
+    try{ if(mode==='pause') closeMenu(); }catch(e2){}
+    var first = !MP.started;                 // 已经在局里的人（收到重复 start / 中途入席）不再重启剧情
     MP.started=true; MP.on=true;
     mpChip();
-    if(MP.isHost){ mpSendAll({t:'start'}); }
-    startGame();
+    if(MP.isHost && first){ mpSendAll({t:'start'}); }
+    if(first) startGame();
   }catch(e){}
 }
 function mpShutdown(){
@@ -12293,6 +12324,16 @@ $('btnMP').addEventListener('click', function(){
   ac(); uiClick();
   $('mpPanel').classList.add('on');
   $('mphome').style.display=''; $('mphost').style.display='none'; $('mpjoin').style.display='none';
+  mpMsg('');
+});
+/* 游戏内（暂停菜单）的联机入口：没在房间里就开面板建/加；已在房间就报个状态 */
+$('btnMpGame').addEventListener('click', function(){
+  ac(); uiClick();
+  if(MP.started){ mpToast('已在房间 '+MP.code+' · 同席 '+MP.players.length+'/4'); return; }
+  try{ if(mode==='pause') closeMenu(); }catch(e2){}
+  $('mpPanel').classList.add('on');
+  $('mphome').style.display=''; $('mphost').style.display='none';
+  $('mpjoin').style.display='none'; $('mpright').style.display='none';
   mpMsg('');
 });
 $('btnMkRoom').addEventListener('click', function(){ ac(); uiClick(); mpCreate(); });
