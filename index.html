@@ -269,6 +269,12 @@ body.rot90{
 .mppl.on .dot{background:#c0432f;box-shadow:0 0 6px rgba(192,67,47,.8)}
 .mppl .tag{font-size:10px;color:#c0432f;margin-left:auto;letter-spacing:.1em}
 #mpmsg{font-size:11px;color:#b0553f;min-height:16px;margin-top:8px;text-align:center;line-height:1.4}
+/* 性别选择：两个并排的小选项，选中亮红 */
+.mpg{display:flex;align-items:center;justify-content:center;gap:8px;margin:2px 0 10px}
+.mpg span{font-size:11px;color:#8d8071;letter-spacing:.2em}
+.mpg .gt{font-size:12px;color:#9a8d7c;padding:6px 14px;border:1px solid rgba(200,190,170,.25);
+  border-radius:14px;cursor:pointer;letter-spacing:.15em;-webkit-tap-highlight-color:transparent}
+.mpg .gt.on{color:#e8d9c0;border-color:rgba(192,67,47,.65);background:rgba(142,28,28,.35)}
 /* 游戏内左上角的联机状态小牌：房号 + 在线人数 */
 #mpChip{position:fixed;left:calc(12px*var(--tbscale,1));top:calc(10px*var(--tbscale,1));z-index:30;
   display:none;background:rgba(8,6,5,.6);border:1px solid rgba(192,67,47,.3);border-radius:6px;
@@ -646,7 +652,11 @@ body.rot90{
 <div id="mpPanel"><div id="mpbox">
   <h3>多 人 联 机</h3>
   <div id="mphome">
-    <div id="mpsub">同一 WiFi / 局域网下一起玩。<br>最多 4 人一桌，房主开局，剧情跟着房主走。</div>
+    <div id="mpsub">同一 WiFi / 外网都能联（数据直连）。<br>最多 4 人一桌，房主开局，剧情跟着房主走。</div>
+    <div class="mpg"><span>你 的 角 色</span>
+      <div class="gt on" id="gSelF">女 生</div>
+      <div class="gt" id="gSelM">男 生</div>
+    </div>
     <div id="mpbtns">
       <button class="btn sm" id="btnMkRoom">创 建 房 间</button>
       <button class="btn sm" id="btnJoin">加 入 房 间</button>
@@ -11659,11 +11669,23 @@ window.addEventListener('wheel', function(e){
 var MP = {
   on:false, isHost:false, code:'', peer:null, conns:[],          // 房主：所有连接
   hostConn:null,                                                  // 客机：连房主的线
-  players:[],                                                     // [{name, slot, ready}]
-  myName:'我', slots:[],                                          // slot 分配
+  players:[],                                                     // [{name, slot, g}]
+  myName:'我', myGender:'f', slots:[],                            // slot 分配；g = 性别皮肤 f/m
   ghosts:{},                                                      // slot -> {fig, tx,tz,ty,yaw}
   posT:0, started:false
 };
+/* 性别选择：默认女生，点了就换（只影响联机时别人看到你的皮肤） */
+(function(){
+  function setG(g){
+    MP.myGender=g;
+    var f=$('gSelF'), m=$('gSelM');
+    if(f) f.classList.toggle('on', g==='f');
+    if(m) m.classList.toggle('on', g==='m');
+  }
+  var bf=$('gSelF'), bm=$('gSelM');
+  if(bf) bf.addEventListener('click', function(){ ac(); uiClick(); setG('f'); });
+  if(bm) bm.addEventListener('click', function(){ ac(); uiClick(); setG('m'); });
+})();
 function mpMsg(t){
   for(var i=1;i<=3;i++){ var el=$('mpmsg'+i); if(el) el.textContent=t||''; }
 }
@@ -11692,7 +11714,7 @@ function mpRenderList(listId){
   var h='';
   for(var i=0;i<MP.players.length;i++){
     var p=MP.players[i];
-    h+='<div class="mppl on"><span class="dot"></span>'+(p.name||'宾客')+(p.slot===0?'<span class="tag">房主</span>':'')+'</div>';
+    h+='<div class="mppl on"><span class="dot"></span>'+(p.name||'宾客')+(p.g==='m'?' ♂':' ♀')+(p.slot===0?'<span class="tag">房主</span>':'')+'</div>';
   }
   for(var k=MP.players.length;k<4;k++){
     h+='<div class="mppl"><span class="dot"></span>空 位</div>';
@@ -11700,8 +11722,8 @@ function mpRenderList(listId){
   el.innerHTML=h;
 }
 function mpRoster(){
-  /* 房主广播最新名单：[{name, slot}] */
-  var ps=[]; for(var i=0;i<MP.players.length;i++) ps.push({name:MP.players[i].name, slot:MP.players[i].slot});
+  /* 房主广播最新名单：[{name, slot, g}] */
+  var ps=[]; for(var i=0;i<MP.players.length;i++) ps.push({name:MP.players[i].name, slot:MP.players[i].slot, g:MP.players[i].g||'f'});
   mpSendAll({t:'lobby', ps:ps});
 }
 function mpSendAll(m){
@@ -11727,7 +11749,7 @@ function mpCreate(){
     var peer=new Peer('chixi-lv-'+code, {debug:0});
     MP.peer=peer; MP.isHost=true; MP.code=code;
     peer.on('open', function(){
-      MP.players=[{name:MP.myName+'（房主）', slot:0}];
+      MP.players=[{name:MP.myName+'（房主）', slot:0, g:MP.myGender}];
       MP.mySlot=0;
       MP.slots=[0];
       $('mphome').style.display='none';
@@ -11774,7 +11796,7 @@ function mpHostData(conn, raw){
   try{
     var d=typeof raw==='string'? JSON.parse(raw): raw;
     if(d.t==='hi'){
-      for(var i=0;i<MP.players.length;i++){ if(MP.players[i].conn===conn){ MP.players[i].name=(d.name||'宾客').slice(0,6); break; } }
+      for(var i=0;i<MP.players.length;i++){ if(MP.players[i].conn===conn){ MP.players[i].name=(d.name||'宾客').slice(0,6); MP.players[i].g=(d.g==='m'?'m':'f'); break; } }
       mpRoster(); mpRenderList('mpList');
     }
     else if(d.t==='p' && MP.started){                          // 客机位置 → 转发给全桌
@@ -11795,7 +11817,7 @@ function mpJoin(code){
       var conn=peer.connect('chixi-lv-'+code, {reliable:true});
       MP.hostConn=conn;
       conn.on('open', function(){
-        try{ conn.send(JSON.stringify({t:'hi', name:MP.myName})); }catch(e){}
+        try{ conn.send(JSON.stringify({t:'hi', name:MP.myName, g:MP.myGender})); }catch(e){}
         $('mphome').style.display='none';
         $('mpjoin').style.display='';
         $('mpright').style.display='';
@@ -11840,13 +11862,78 @@ function mpSyncStep(idx){
     goStep();
   }catch(e){}
 }
+/* ---- 同席玩家的皮肤：正经的体素小人，比 NPC 黑影精致一截 ----
+   全部小方块拼：肤色脸 + 眼睛 + 发型 + 衣服分层。脸朝 -Z（和玩家 yaw 约定一致）。
+   女生：暗红旗袍裙 + 长发披肩；男生：藏青夹克白衬衫领 + 短发。 */
+function mpMakeSkin(g){
+  var grp = new T.Group();
+  function vx(w,h,d,x,y,z,col,parent){
+    var m = new T.Mesh(BOX, new T.MeshLambertMaterial({color:col}));
+    m.scale.set(w,h,d); m.position.set(x,y,z);
+    (parent||grp).add(m);
+    return m;
+  }
+  var HEAD_Y = 1.48, HEAD_W = 0.24, HEAD_H = 0.26, HEAD_D = 0.22;
+  if(g === 'f'){
+    /* ---- 女 生 ---- */
+    var SKIN = 0xd9b49a, HAIR = 0x181216, DRESS = 0x6e2028, DRESS2 = 0x571a20, LEG = 0x1a1614;
+    // 腿（深色袜筒）+ 裙摆（微张的梯形感：两层方块错开）
+    vx(0.10, 0.52, 0.10, -0.065, 0.26, 0, LEG);
+    vx(0.10, 0.52, 0.10,  0.065, 0.26, 0, LEG);
+    vx(0.26, 0.34, 0.20, 0, 0.66, 0, DRESS2);          // 裙摆下层
+    vx(0.24, 0.16, 0.18, 0, 0.88, 0, DRESS);           // 裙摆上层收腰
+    vx(0.20, 0.30, 0.16, 0, 1.10, 0, DRESS);           // 上身（旗袍暗红）
+    // 手臂：袖子到肘，往下露一截手腕
+    vx(0.06, 0.30, 0.07, -0.155, 1.06, 0, DRESS);
+    vx(0.06, 0.30, 0.07,  0.155, 1.06, 0, DRESS);
+    vx(0.05, 0.10, 0.06, -0.155, 0.86, 0, SKIN);
+    vx(0.05, 0.10, 0.06,  0.155, 0.86, 0, SKIN);
+    // 头：肤色 + 后脑长头发披到肩
+    vx(HEAD_W, HEAD_H, HEAD_D, 0, HEAD_Y, 0, SKIN);
+    vx(HEAD_W+0.02, 0.10, HEAD_D+0.02, 0, HEAD_Y+0.10, 0.01, HAIR);        // 头顶发盖
+    vx(HEAD_W+0.03, 0.34, 0.06, 0, HEAD_Y-0.06, 0.115, HAIR);              // 披肩长发（背后一整片）
+    vx(0.05, 0.24, 0.05, -(HEAD_W/2+0.025), HEAD_Y+0.02, -0.02, HAIR);     // 左鬓发
+    vx(0.05, 0.24, 0.05,  (HEAD_W/2+0.025), HEAD_Y+0.02, -0.02, HAIR);     // 右鬓发
+    // 刘海：脸口上一条细发
+    vx(HEAD_W+0.01, 0.05, 0.03, 0, HEAD_Y+0.07, -HEAD_D/2-0.005, HAIR);
+    // 眼睛：脸上两个小小的深色点（正脸 -Z）
+    vx(0.035, 0.045, 0.012, -0.055, HEAD_Y+0.01, -HEAD_D/2-0.006, 0x241a16);
+    vx(0.035, 0.045, 0.012,  0.055, HEAD_Y+0.01, -HEAD_D/2-0.006, 0x241a16);
+    // 嘴：一点暗红
+    vx(0.05, 0.014, 0.012, 0, HEAD_Y-0.075, -HEAD_D/2-0.006, 0x7c2f34);
+  } else {
+    /* ---- 男 生 ---- */
+    var SKIN2 = 0xd3b295, HAIR2 = 0x14100e, JKT = 0x26303a, SHIRT = 0xcfc6b4, PANT = 0x1c1a18;
+    vx(0.13, 0.62, 0.13, -0.09, 0.31, 0, PANT);
+    vx(0.13, 0.62, 0.13,  0.09, 0.31, 0, PANT);
+    vx(0.15, 0.10, 0.20, -0.09, 0.06, 0, 0x0e0c0a);     // 鞋
+    vx(0.15, 0.10, 0.20,  0.09, 0.06, 0, 0x0e0c0a);
+    vx(0.34, 0.44, 0.20, 0, 1.00, 0, JKT);              // 夹克躯干（宽肩）
+    vx(0.08, 0.16, 0.06, 0, 1.16, -0.085, SHIRT);       // 白衬衫领口
+    vx(0.07, 0.38, 0.09, -0.205, 0.98, 0, JKT);         // 手臂
+    vx(0.07, 0.38, 0.09,  0.205, 0.98, 0, JKT);
+    vx(0.06, 0.10, 0.08, -0.205, 0.75, 0, SKIN2);       // 手
+    vx(0.06, 0.10, 0.08,  0.205, 0.75, 0, SKIN2);
+    vx(0.26, HEAD_H, HEAD_D, 0, HEAD_Y, 0, SKIN2);
+    vx(0.27, 0.10, HEAD_D+0.02, 0, HEAD_Y+0.11, 0, HAIR2);                 // 短发发盖
+    vx(0.27, 0.06, 0.04, 0, HEAD_Y+0.06, -HEAD_D/2-0.005, HAIR2);          // 前额发际
+    vx(0.035, 0.05, 0.012, -0.055, HEAD_Y+0.01, -HEAD_D/2-0.006, 0x1c1410);
+    vx(0.035, 0.05, 0.012,  0.055, HEAD_Y+0.01, -HEAD_D/2-0.006, 0x1c1410);
+    vx(0.05, 0.012, 0.012, 0, HEAD_Y-0.08, -HEAD_D/2-0.006, 0x6e4a3a);
+  }
+  return grp;
+}
+function mpGenderOf(slot){
+  for(var i=0;i<MP.players.length;i++){ if(MP.players[i].slot===slot) return MP.players[i].g || 'f'; }
+  return 'f';
+}
 /* ---- 幽灵人影：同席的人在你世界里长这样 ---- */
 function mpApplyPos(d){
   try{
     if(d.slot===MP.mySlot) return;
     var g=MP.ghosts[d.slot];
     if(!g){
-      var fig=mkShadow(1.70);
+      var fig=mpMakeSkin(mpGenderOf(d.slot));
       fig.userData.mpg=1;
       root.add(fig);
       g=MP.ghosts[d.slot]={fig:fig, x:d.x, z:d.z, y:d.y, yaw:d.yaw||0};
@@ -11870,9 +11957,10 @@ function mpFrame(dt){
     for(var k in MP.ghosts){
       var g=MP.ghosts[k];
       if(g.tx!==undefined){
-        if(g.fig.parent!==root){                   // 换场景 root 被重建、材质也被销毁了：整个重建一个人影
+        if(g.fig.parent!==root){                   // 换场景 root 被重建、材质也被销毁了：按性别重建一个皮肤小人
           try{ root.remove(g.fig); }catch(e){}
-          g.fig=mkShadow(1.70); g.fig.userData.mpg=1;
+          g.fig=mpMakeSkin(mpGenderOf(Number(k)));
+          g.fig.userData.mpg=1;
           root.add(g.fig);
         }
         var f=Math.min(1, dt*7);
