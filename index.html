@@ -267,6 +267,10 @@ body.rot90{
   color:#e8d9c0;font-size:22px;letter-spacing:.4em;text-align:center;font-family:Consolas,monospace;
   padding:8px 0;border-radius:6px;outline:none}
 #mpin:focus{border-color:rgba(192,67,47,.6)}
+#mpName{width:9.5em;background:#0c0a09;border:1px solid rgba(200,190,170,.25);
+  color:#e8d9c0;font-size:13px;letter-spacing:.12em;text-align:center;font-family:inherit;
+  padding:7px 8px;border-radius:6px;outline:none;-webkit-user-select:text;user-select:text}
+#mpName:focus{border-color:rgba(192,67,47,.6)}
 #mpright{margin-top:12px;border-top:1px solid rgba(192,67,47,.25);padding-top:10px}
 #mpright h4{font-size:11px;letter-spacing:.3em;color:#8d8071;margin:0 0 8px;font-weight:400}
 .mppl{display:flex;align-items:center;gap:8px;padding:5px 2px;font-size:13px;color:#d9cdb8}
@@ -666,6 +670,9 @@ body.rot90{
   <h3>多 人 联 机</h3>
   <div id="mphome">
     <div id="mpsub">同一 WiFi / 外网都能联（数据直连）。<br>最多 4 人一桌，房主开局。剧情各过各的：谁推到哪就在哪，同章节的能互相看见。</div>
+    <div class="mpg"><span>你 的 名 字</span>
+      <input id="mpName" maxlength="6" placeholder="最多 6 个字">
+    </div>
     <div class="mpg"><span>你 的 角 色</span>
       <div class="gt on" id="gSelF">女 生</div>
       <div class="gt" id="gSelM">男 生</div>
@@ -11823,6 +11830,22 @@ var mpFallT = -1;   // 我被打倒的倒地计时（-1 = 没倒）；倒地期�
   if(bf) bf.addEventListener('click', function(){ ac(); uiClick(); setG('f'); });
   if(bm) bm.addEventListener('click', function(){ ac(); uiClick(); setG('m'); });
 })();
+/* 名字：只留常用字符，掐掉会破坏名单显示的尖括号引号，最长 6 字，记在本地下次不用再填 */
+function mpSafeName(n){
+  var s=String(n||'').replace(/[<>&\x22\x27\\\s]/g,'').slice(0,6);
+  return s;
+}
+(function(){
+  var el=$('mpName'); if(!el) return;
+  try{ el.value=localStorage.getItem('chixi_mpname')||''; }catch(e){}
+  MP.myName=mpSafeName(el.value)||'我';
+  el.addEventListener('input', function(){
+    var v=mpSafeName(this.value);
+    if(v!==this.value) this.value=v;
+    MP.myName=v||'我';
+    try{ localStorage.setItem('chixi_mpname', MP.myName); }catch(e){}
+  });
+})();
 function mpMsg(t){
   for(var i=1;i<=3;i++){ var el=$('mpmsg'+i); if(el) el.textContent=t||''; }
 }
@@ -11846,6 +11869,16 @@ function mpLoadPeer(){
     }catch(e){ rej(e); }
   });
 }
+/* ICE 服务器：STUN 只能帮公网 IP 的设备互相找到，跨网络（手机流量的大内网 ↔ 家里宽带）
+   多数时候直接打洞打不穿 —— 必须有 TURN 中继兜底。免费公共 TURN（OpenRelay）：
+   P2P 失败时数据改经中转服务器，慢一点但连得上。UDP 80/443 + TCP 443 三条路都留 */
+var MP_ICE = { iceServers: [
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:'stun:global.stun.twilio.com:3478'},
+  {urls:'turn:openrelay.metered.ca:80', username:'openrelayproject', credential:'openrelayproject'},
+  {urls:'turn:openrelay.metered.ca:443', username:'openrelayproject', credential:'openrelayproject'},
+  {urls:'turn:openrelay.metered.ca:443?transport=tcp', username:'openrelayproject', credential:'openrelayproject'}
+]};
 function mpRenderList(listId){
   var el=$(listId); if(!el) return;
   var h='';
@@ -11894,7 +11927,7 @@ function mpCreate(){
   mpMsg('正在创建房间…');
   mpLoadPeer().then(function(){
     var code=('0000'+(Math.random()*10000|0)).slice(-4);
-    var peer=new Peer('chixi-lv-'+code, {debug:0});
+    var peer=new Peer('chixi-lv-'+code, {debug:0, config:MP_ICE});
     MP.peer=peer; MP.isHost=true; MP.code=code;
     peer.on('open', function(){
       MP.players=[{name:MP.myName+'（房主）', slot:0, g:MP.myGender}];
@@ -11923,7 +11956,7 @@ function mpCreate(){
     });
     peer.on('error', function(err){
       if(err && err.type==='unavailable-id'){ try{peer.destroy();}catch(e){} MP.peer=null; mpCreate(); return; }   // 房号撞了：换一个重来
-      mpMsg('创建失败：'+(err&&err.type||'网络问题'));
+      mpMsg('创建失败：'+mpErrText(err&&err.type));
     });
   }).catch(function(){ mpMsg('联机组件加载失败，检查网络后再试。'); });
 }
@@ -11948,7 +11981,7 @@ function mpHostData(conn, raw){
     var d=typeof raw==='string'? JSON.parse(raw): raw;
     if(d.t==='hi'){
       var joinedName='';
-      for(var i=0;i<MP.players.length;i++){ if(MP.players[i].conn===conn){ MP.players[i].name=(d.name||'宾客').slice(0,6); MP.players[i].g=(d.g==='m'?'m':'f'); joinedName=MP.players[i].name; break; } }
+      for(var i=0;i<MP.players.length;i++){ if(MP.players[i].conn===conn){ MP.players[i].name=mpSafeName(d.name)||'宾客'; MP.players[i].g=(d.g==='m'?'m':'f'); joinedName=MP.players[i].name; break; } }
       mpRoster(); mpRenderList('mpList');
       /* 游戏中途有人入席：全桌（含房主）都喊一嗓子 */
       if(MP.started && joinedName){ mpSendAll({t:'joined', name:joinedName}); mpToast(joinedName+' 加入了'); }
@@ -11969,6 +12002,13 @@ function mpHostData(conn, raw){
     }
   }catch(e){}
 }
+/* PeerJS 错误码翻成人话：不同失败原因给出不同的自救路径 */
+function mpErrText(t){
+  if(t==='peer-unavailable') return '对方房间不在线：房号可能输错，或房主已退出联机面板';
+  if(t==='network'||t==='server-error'||t==='socket-error'||t==='socket-closed') return '公共信令服务器连不上（国内网络常抽风），等一两分钟重试，或换网络（WiFi↔流量）';
+  if(t==='browser-incompatible') return '这台设备的浏览器不支持联机（缺 WebRTC），换个浏览器试试';
+  return t||'网络问题';
+}
 /* ---- 客机：加入房间 ---- */
 function mpJoin(code){
   if(!/^\d{4}$/.test(code)){ mpMsg('房号是四位数。'); return; }
@@ -11976,10 +12016,20 @@ function mpJoin(code){
   mpLoadPeer().then(function(){
     var peer=new Peer({debug:0});
     MP.peer=peer; MP.isHost=false; MP.code=code;
+    /* 连接看门狗：信令敲上了门、但两台设备的数据直连（ICE）失败时，PeerJS 常常一声不吭，
+       界面就永远卡在「正在搜索房间」。15 秒没连上就明确告诉你卡在哪、怎么自救 */
+    var joined=false;
+    var watchdog=setTimeout(function(){
+      if(joined) return;
+      try{ peer.destroy(); }catch(e){}
+      if(MP.peer===peer){ MP.peer=null; MP.hostConn=null; }
+      mpMsg('15 秒没连上——信令通了，但两台设备的数据直连失败。通常是网络隔离：① 两人连同一个 WiFi，路由器别开「AP隔离/访客网络」② 还不行就其中一人开手机热点、另一人连热点 ③ 房主退回封面重新创建，用新四位房号再加。');
+    }, 15000);
     peer.on('open', function(){
       var conn=peer.connect('chixi-lv-'+code, {reliable:true});
       MP.hostConn=conn;
       conn.on('open', function(){
+        joined=true; clearTimeout(watchdog);
         try{ conn.send(JSON.stringify({t:'hi', name:MP.myName, g:MP.myGender})); }catch(e){}
         $('mphome').style.display='none';
         $('mpjoin').style.display='';
@@ -11991,8 +12041,12 @@ function mpJoin(code){
       conn.on('close', function(){ if(MP.started) mpToast('房主关闭了房间'); mpMsg('房主解散了房间。'); mpShutdown(true); });
       conn.on('error', function(){ mpMsg('连接失败：房号不对，或者房主已经关了。'); });
     });
-    peer.on('error', function(){
-      mpMsg('找不到房间 '+code+'：房号不对，或者房主还没建好。');
+    peer.on('error', function(err){
+      clearTimeout(watchdog);
+      if(err && err.type==='peer-unavailable'){
+        mpMsg('找不到房间 '+code+'：房号不对，或者房主已经退回封面/关了页面。让房主停在联机面板别退出，再把四位房号报一遍。');
+      }
+      else mpMsg('连不上联机服务器：'+mpErrText(err&&err.type));
     });
   }).catch(function(){ mpMsg('联机组件加载失败，检查网络后再试。'); });
 }
@@ -12173,6 +12227,27 @@ function mpGenderOf(slot){
   for(var i=0;i<MP.players.length;i++){ if(MP.players[i].slot===slot) return MP.players[i].g || 'f'; }
   return 'f';
 }
+function mpNameOf(slot){
+  for(var i=0;i<MP.players.length;i++){ if(MP.players[i].slot===slot) return MP.players[i].name || '宾客'; }
+  return '宾客';
+}
+/* 头顶名牌：canvas 画字贴成 Sprite，永远面向镜头。黑描边保证暗处也看得清 */
+function mpNameTag(name){
+  var cv=document.createElement('canvas'); cv.width=256; cv.height=64;
+  var cx=cv.getContext('2d');
+  cx.font='bold 34px "PingFang SC","Microsoft YaHei",sans-serif';
+  cx.textAlign='center'; cx.textBaseline='middle';
+  cx.lineWidth=7; cx.strokeStyle='rgba(0,0,0,0.9)';
+  cx.strokeText(name||'宾客', 128, 32);
+  cx.fillStyle='#e8d9c0';
+  cx.fillText(name||'宾客', 128, 32);
+  var tex=new T.CanvasTexture(cv);
+  if(T.SRGBColorSpace) tex.colorSpace=T.SRGBColorSpace;
+  var sp=new T.Sprite(new T.SpriteMaterial({map:tex, transparent:true}));
+  sp.scale.set(1.05, 0.26, 1);
+  sp.position.y=2.12;
+  return sp;
+}
 /* ---- 同席斗殴：拳/踢能打到别的玩家 ----
    打中 → 被打的人：自己视角摔倒（镜头砸向地面、锁移动），躺 1.2 秒再爬起来；
    其他人的世界里，他的小人也会朝后仰倒再爬起。全程都是看得见的动画。 */
@@ -12257,6 +12332,7 @@ function mpApplyPos(d){
       var fig=mpMakeSkin(mpGenderOf(d.slot));
       fig.userData.mpg=1;
       fig.rotation.order='YXZ';          // 先朝向再前后倾：被打倒时能顺着脸的方向仰过去
+      fig.add(mpNameTag(mpNameOf(d.slot)));
       root.add(fig);
       g=MP.ghosts[d.slot]={fig:fig, x:d.x, z:d.z, y:d.y, yaw:d.yaw||0, fallT:-1};
     }
@@ -12285,6 +12361,7 @@ function mpFrame(dt){
           g.fig=mpMakeSkin(mpGenderOf(Number(k)));
           g.fig.userData.mpg=1;
           g.fig.rotation.order='YXZ';
+          g.fig.add(mpNameTag(mpNameOf(Number(k))));
           root.add(g.fig);
         }
         var f=Math.min(1, dt*7);
