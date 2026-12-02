@@ -916,6 +916,7 @@ function clearScene(){
   STEAM = [];
   dust = null;
   blackoutT = 0; shadowT = 0; peeperT = 0; peeperSeen = 0; watcherT = 0; watcherSeen = 0;
+  homeFig = null; homeArmPivot = null; homeWaveT = -1;
   if(hands.torch) hands.torch.intensity = TORCH_BASE;   // 换场景时把手电拉回原亮度
   if(shadowFig){ shadowFig = null; }
   if(peeper){ peeper = null; }
@@ -933,7 +934,8 @@ function box(w,h,d,x,y,z,m,col){
 /* 场景里的实体都能投影/接影：手电扫过去，桌椅碗筷人影全都落在地上 */
 function applySceneShadows(){
   root.traverse(function(o){
-    if(o.isMesh && o.material && o.material.type !== 'MeshBasicMaterial'){
+    /* userData.noShadow：透明玻璃这类片，投影会是实心黑块，跳过 */
+    if(o.isMesh && o.material && o.material.type !== 'MeshBasicMaterial' && !o.userData.noShadow){
       o.castShadow = true; o.receiveShadow = true;
     }
   });
@@ -5547,7 +5549,145 @@ function buildBus(){
   })();
 }
 
-var BUILD = { hall:buildHall, kitchen:buildKitchen, cellar:buildCellar, corridor:buildCorridor, stairs:buildStairs, yard:buildYard, street:buildStreet, alley:buildAlley, bus:buildBus };
+/* ============ 场景 10：家（结尾） ============
+   醒来在自己的房间：天花板的水渍、枕头底下的钱、床头亮起的手机。
+   北墙有一扇窗，窗外路灯底下站着一个人——就是公交车上招手的那一个。
+   走到窗边，他会抬起手，朝我招一招。跟车上那个动作，一模一样。 */
+var homeFig = null, homeArmPivot = null, homeWaveT = -1;
+
+function buildHome(){
+  clearScene();
+  scene.background = new T.Color(0x020309);
+  scene.fog = new T.Fog(0x030509, 3, 15);
+  amb.color.setHex(0x36404e); amb.intensity = 0.55;
+  hemi.color.setHex(0x2c3442); hemi.groundColor.setHex(0x06070a); hemi.intensity = 0.30;
+  groundFn = function(){ return 0; };
+  setDread(0.72);
+
+  // 房间：地板 / 天花板 / 四面墙（北墙留窗洞 x[1.2,2.8] y[0.95,2.15]）
+  box(9.0,0.30,7.4, 0,-0.15,0.2, texMat(TEX.wood,4,3), true);            // 木地板
+  box(9.0,0.26,7.4, 0,3.03,0.2, mat(0x3a3833), false);                    // 天花板
+  box(0.20,2.9,7.4, -4.3,1.45,0.2, texMat(TEX.wall,3,2), true);           // 西墙
+  box(0.20,2.9,7.4,  4.3,1.45,0.2, texMat(TEX.wall,3,2), true);           // 东墙
+  box(8.8,2.9,0.20,  0,1.45,3.8, texMat(TEX.wall,4,2), true);             // 南墙
+  // 北墙三段：窗左边 / 窗右边 / 窗上沿 / 窗下沿
+  box(5.5,2.9,0.20, -1.5,1.45,-3.3, texMat(TEX.wall,3,2), true);
+  box(1.5,2.9,0.20,  3.55,1.45,-3.3, texMat(TEX.wall,2,2), true);
+  box(1.7,0.78,0.20, 2.0,2.54,-3.3, texMat(TEX.wall,2,1), true);
+  box(1.7,1.0,0.20,  2.0,0.475,-3.3, texMat(TEX.wall,2,1), true);
+
+  // 窗框 + 玻璃（淡蓝透明，能看见外面）
+  box(0.08,1.34,0.12, 1.2,1.55,-3.3, mat(0x4a4038), false);
+  box(0.08,1.34,0.12, 2.8,1.55,-3.3, mat(0x4a4038), false);
+  box(1.68,0.08,0.12, 2.0,2.16,-3.3, mat(0x4a4038), false);
+  box(1.68,0.08,0.12, 2.0,0.93,-3.3, mat(0x4a4038), false);
+  box(0.05,1.2,0.10,  2.0,1.55,-3.3, mat(0x453b34), false);               // 中梃
+  var glass = new T.Mesh(new T.PlaneGeometry(1.6,1.2),
+    new T.MeshLambertMaterial({color:0x8ea6c8, transparent:true, opacity:0.10}));
+  glass.position.set(2.0,1.55,-3.28);
+  glass.userData.noShadow = true;           // 透明片不投影，窗外的光才能照进来
+  root.add(glass);
+
+  // 床：床架 + 四条腿 + 床垫 + 被子 + 枕头（全小方块拼）
+  var bx0 = -4.0, bz0 = -2.9;
+  box(1.15,0.16,2.1, -3.42,0.32,-1.9, texMat(TEX.wood,2,3), false);       // 床板
+  box(1.15,0.22,0.08, -3.42,0.52,-2.94, mat(0x5a4638), false);            // 床头板
+  var legM = mat(0x4a3a2e);
+  box(0.09,0.26,0.09, -3.94,0.13,-2.86, legM, false);
+  box(0.09,0.26,0.09, -2.90,0.13,-2.86, legM, false);
+  box(0.09,0.26,0.09, -3.94,0.13,-0.92, legM, false);
+  box(0.09,0.26,0.09, -2.90,0.13,-0.92, legM, false);
+  box(1.02,0.14,1.96, -3.42,0.47,-1.9, mat(0x8f8b82), false);             // 床垫
+  box(1.06,0.09,1.30, -3.42,0.56,-1.55, mat(0x6b3030), false);            // 被子
+  box(0.80,0.11,0.42, -3.42,0.585,-2.62, mat(0xcac2b2), false);           // 枕头
+
+  // 床头柜 + 手机（屏幕朝上，幽幽地亮）
+  box(0.62,0.46,0.55, -3.45,0.28,-0.35, texMat(TEX.wood,1,1), false);
+  box(0.50,0.03,0.43, -3.45,0.52,-0.35, mat(0x5a4638), false);
+  box(0.07,0.12,0.07, -3.68,0.05,-0.14, legM, false);
+  box(0.07,0.12,0.07, -3.22,0.05,-0.14, legM, false);
+  box(0.07,0.12,0.07, -3.68,0.05,-0.56, legM, false);
+  box(0.07,0.12,0.07, -3.22,0.05,-0.56, legM, false);
+  var phoneM = new T.MeshLambertMaterial({color:0x1a1d24, emissive:0x6f87b8});
+  box(0.10,0.015,0.19, -3.45,0.545,-0.35, phoneM, false);                 // 手机
+  pl(-3.45,0.72,-0.35, 0x7f97c4, 0.05, 1.4);                              // 手机的微光
+
+  // 衣柜：柜身 + 两扇门缝 + 把手
+  box(0.75,1.95,2.0,  3.85,0.975,-0.6, texMat(TEX.wood,2,3), false);
+  box(0.02,1.75,1.8,  3.46,0.92,-0.6, mat(0x3a2e24), false);
+  box(0.04,0.14,0.04, 3.42,0.95,-0.05, mat(0x8a7a5a), false);
+  box(0.04,0.14,0.04, 3.42,0.95,-1.15, mat(0x8a7a5a), false);
+
+  // 房门（南墙，关着）
+  box(0.95,2.05,0.08, -1.6,1.02,3.72, texMat(TEX.wood,1,3), false);
+  box(0.06,0.06,0.10, -1.18,1.02,3.74, mat(0x8a7a5a), false);
+
+  // 天花板的水渍：三块深色薄块叠出来的不规则形状
+  box(1.05,0.012,0.80, 0.6,2.885,-0.5, mat(0x5e4a30), false);
+  box(0.70,0.012,0.55, 0.4,2.888,-0.7, mat(0x4e3c26), false);
+  box(0.40,0.012,0.35, 0.95,2.888,-0.25, mat(0x44331f), false);
+
+  // 灯：房间一盏昏黄的顶灯（参与闪烁），窗外路灯一盏暖光
+  var bulb = pl(0.4,2.72,0.3, 0xffd9a8, 0.10, 5.5);
+  flickLights.push(bulb);
+  pl(2.0,3.05,-6.3, 0xffca7a, 0.5, 7.5);                                  // 路灯
+
+  // 窗外：一片暗地 + 路灯杆 + 灯头
+  box(9.0,0.10,5.0, 0,-0.05,-5.9, texMat(TEX.concrete,4,2), false);       // 窗外地面
+  box(0.14,3.0,0.14, 2.0,1.5,-6.3, mat(0x1e2226), true);                  // 灯杆
+  box(0.5,0.14,0.3,  2.0,3.02,-6.3, mat(0x22262a), false);                // 灯头
+  box(0.30,0.05,0.2, 2.0,2.94,-6.3, new T.MeshLambertMaterial({color:0x30281a, emissive:0x9a7a3e}), false);
+
+  // 窗外路灯底下那个人：纯手搭，右臂留着招手用
+  homeFig = new T.Group();
+  var fm = new T.MeshLambertMaterial({color:0x1b1714});
+  function fpart(w,h,d,x,y,z){
+    var ms = new T.Mesh(BOX, fm); ms.scale.set(w,h,d); ms.position.set(x,y,z);
+    homeFig.add(ms); return ms;
+  }
+  fpart(0.27,0.66,0.21, 0,0.33,0);            // 腿（整块）
+  fpart(0.41,0.62,0.23, 0,0.97,0);            // 躯干
+  fpart(0.19,0.24,0.19, 0,1.40,0);            // 头
+  fpart(0.10,0.52,0.12, -0.255,1.04,0);       // 左臂垂着
+  homeArmPivot = new T.Group();
+  homeArmPivot.position.set(0.27,1.28,0);
+  homeFig.add(homeArmPivot);
+  var wam = new T.Mesh(BOX, fm);
+  wam.scale.set(0.10,0.54,0.12); wam.position.y = -0.27;
+  homeArmPivot.add(wam);                      // 右臂挂在肩 pivot 上
+  homeFig.position.set(2.0, 0.02, -5.55);     // 就站在路灯正底下
+  homeFig.rotation.y = 0;                     // 脸朝着这扇窗（+Z）
+  root.add(homeFig);
+
+  // 碰撞：四面墙 + 床 + 床头柜 + 衣柜（窗台下也能站，就是过不了墙）
+  colliders.push({x0:-4.5,x1:4.5,z0:3.6,z1:4.0,y0:0,y1:2.9});
+  colliders.push({x0:-4.5,x1:4.5,z0:-3.5,z1:-3.1,y0:0,y1:2.9});
+  colliders.push({x0:-4.5,x1:-4.1,z0:-3.5,z1:4.0,y0:0,y1:2.9});
+  colliders.push({x0:4.1,x1:4.5,z0:-3.5,z1:4.0,y0:0,y1:2.9});
+  colliders.push({x0:-4.05,x1:-2.80,z0:-3.0,z1:-0.85,y0:0,y1:0.55});
+  colliders.push({x0:-3.85,x1:-3.05,z0:-0.72,z1:0.02,y0:0,y1:0.60});
+  colliders.push({x0:3.40,x1:4.30,z0:-1.65,z1:0.45,y0:0,y1:1.95});
+
+  // 可查看：窗 / 手机 / 天花板水渍
+  insp(2.0, 1.5, -3.2, 1.8, '窗外',
+       ['路灯底下站着一个人。', '隔得这么远，我看不清他的脸。', '但他的脸是朝着这扇窗的。']);
+  insp(-3.45, 0.6, -0.35, 1.4, '手机',
+       ['屏幕还亮着，停在弟弟那条消息上。', '我把手机翻过去扣在桌上。', '过了一会儿，它又自己亮了。']);
+  insp(0.6, 2.6, -0.5, 1.6, '天花板的水渍',
+       ['形状跟我小时候见过的一模一样。', '那时候我总盯着它入睡。', '它好像一点都没变过。']);
+}
+
+/* 挥手动画：FireFx('wave_out') 点亮。手臂举过头顶，左一下右一下，
+   挥完 3.4 秒自己放下——那个动作，跟车上招我上车的一模一样 */
+function updateHomeFx(dt){
+  if(homeWaveT >= 0 && homeArmPivot){
+    homeWaveT += dt;
+    homeArmPivot.rotation.z = -2.35 + Math.sin(homeWaveT*7.0)*0.38;
+    if(homeWaveT > 3.4){ homeArmPivot.rotation.z = 0; homeWaveT = -1; }
+  }
+}
+
+var BUILD = { hall:buildHall, kitchen:buildKitchen, cellar:buildCellar, corridor:buildCorridor, stairs:buildStairs, yard:buildYard, street:buildStreet, alley:buildAlley, bus:buildBus, home:buildHome };
 
 /* ============ 玩家 ============ */
 var P = { x:0, y:0, z:0, yaw:0, pitch:0, vy:0, eye:1.62, bob:0, bobAmp:0, camDrop:0, grounded:true, stepAcc:0 };
@@ -5981,6 +6121,7 @@ function step(run, crouch){
   else if(curScene === 'stairs') f = 780;
   else if(curScene === 'street') f = 640;
   else if(curScene === 'bus') f = 430;
+  else if(curScene === 'home') f = 520;
   noise(0.11, v, f + Math.random()*160, 'bandpass', 0.16);
   beep(56 + Math.random()*10, 0.085, 'sine', v*0.5, {wet:0.1, tone:240});
 }
@@ -6130,6 +6271,7 @@ function setAmbience(name){
     else if(name === 'street'){ freq = 520; vol = 0.024; }
     else if(name === 'alley'){ freq = 350; vol = 0.016; }
     else if(name === 'bus'){ freq = 190; vol = 0.026; }
+    else if(name === 'home'){ freq = 200; vol = 0.012; }
     bq.frequency.value = freq;
     g.gain.value = vol;
     var lfo = a.createOscillator(); lfo.frequency.value = 0.07 + Math.random()*0.06;
@@ -6223,6 +6365,14 @@ function scheduleAmbTick(){
       else if(roll < 0.74) canRoll();
       else if(roll < 0.88) paperFlutter();
       else dogWhine();
+    }
+    else if(n === 'home'){
+      /* 家 = 本该最安全的地方，但安静里总有不对劲：低语、爬行声、偶尔心跳 */
+      if(roll < 0.30) creep();
+      else if(roll < 0.58) whisper();
+      else if(roll < 0.78) drip();
+      else if(roll < 0.92) nailScrape();
+      else childLaugh();
     }
     else if(n === 'yard'){
       if(roll < 0.35) drip();
@@ -6614,6 +6764,18 @@ function fireOne(name){
     shakeT = 0.5;
   } else if(name === 'scare'){
     showScare();
+  } else if(name === 'see_figure'){
+    /* 结尾·家：路灯底下那个人。镜头被轻轻按向窗外，看他的脸 */
+    if(homeFig){
+      noise(0.60, 0.014, 300, 'lowpass', 0.6);
+      beep(48, 1.2, 'sine', 0.030, {slide:0.72, wet:0.45, tone:120});
+      lookHold = { who:'homefig', h:1.45, x:homeFig.position.x, y:homeFig.position.y + 1.45, z:homeFig.position.z };
+      lookTarget = lookHold;
+    }
+  } else if(name === 'wave_out'){
+    /* 他抬起手，朝我招了招——跟车上那个动作一模一样 */
+    if(homeArmPivot) homeWaveT = 0;
+    heartbeat();
   } else if(name === 'shake'){
     shakeT = 1.2;
     noise(0.9, 0.15, 1500, 'lowpass', 0.5);
@@ -8617,7 +8779,7 @@ var STORY = [
       ['','我没敢再数第二遍，抱着电脑下了车。']
     ]},
 
-  { end:true,
+  { sc:'home', spawn:[0,0,2.5,0],
     lines:[
       ['','后面就没有了。'],
       ['','因为我醒了。'],
@@ -8626,15 +8788,25 @@ var STORY = [
       ['','那沓钱还在。'],
       ['','我数了一遍。'],
       ['','……57 张。'],
+      ['','房间安静得能听见我自己的呼吸。']
+    ]},
+
+  { goal:[1.9,1.4,-2.4,'走到窗边看看'],
+    lines:[
       ['','手机在床头亮了一下。'],
       ['','是弟弟发来的。'],
       ['弟弟','姐，你到哪了？'],
       ['弟弟','我在楼下等你半天了。'],
-      ['','我爬起来，走到窗边。'],
-      ['','楼下路灯底下站着一个人。'],
+      ['','窗外天还没亮。'],
+      ['','路灯还亮着。']
+    ]},
+
+  { end:true,
+    lines:[
+      ['','楼下路灯底下站着一个人。','see_figure'],
       ['','他抬着头，一直在看我这扇窗。'],
       ['','看了很久。'],
-      ['','然后他抬起手，朝我招了招。'],
+      ['','然后他抬起手，朝我招了招。','wave_out'],
       ['','那个动作，跟车上那个小姐姐招我上车的时候，一模一样。'],
       ['','我没有下去。'],
       ['','因为我想起来——'],
@@ -8716,7 +8888,8 @@ var ACT_CARD = {
   yard:     { n:'六', t:'后 院' },
   street:   { n:'七', t:'街' },
   alley:    { n:'八', t:'纸 扎 店' },
-  bus:      { n:'九', t:'末 班 车' }
+  bus:      { n:'九', t:'末 班 车' },
+  home:     { n:'十', t:'回 家' }
 };
 var actCardT = 0, actCardTimer = null;
 function showActCard(sc){
@@ -12293,6 +12466,7 @@ function stepLoop(now){
   updatePeepEye(dt);
   updateDread(dt, now);
   updateHaunt(dt);
+  updateHomeFx(dt);
   updateDust(dt, animT);
   if(punchT > 0){
     punchT -= dt;
