@@ -3378,7 +3378,34 @@ function buildHall(){
     });
     var cl = pl(ax, 1.32, az+0.12, 0xffa63c, 0.80, 4.4);
     flickLights.push(cl);
+    /* 白蜡状态机：st 0=待机（cd 累计到阈值后随机触发熄灭）→ 1=熄灭（t 秒后自己复燃） */
+    var candle = { st:0, t:0, idx:0, cd:16 + Math.random()*10 };
     HALL_FX.push(function(dt, t){
+      /* 白蜡无风自灭：一支火苗毫无征兆地灭掉，一缕青烟直直往上走，烛光矮半截；
+         黑暗里憋上几秒，又「噗」地一声自己烧起来——自始至终没人碰过它 */
+      if(candle.st === 0){
+        candle.cd += dt;
+        if(candle.cd > 16 && Math.random() < dt*0.05){
+          candle.st = 1; candle.idx = Math.random() < 0.5 ? 0 : 1;
+          candle.t = 2.2 + Math.random()*3.4; candle.cd = 0;
+          var cf = flames[candle.idx];
+          cf.visible = false;
+          for(var cs=0; cs<4; cs++) spawnPart({ p:new T.Vector3(cf.position.x, cf.position.y + 0.02, cf.position.z),
+            s:0.012 + Math.random()*0.006, col:0x9a968e,
+            vx:(Math.random()-0.5)*0.04, vy:0.26 + Math.random()*0.10, vz:(Math.random()-0.5)*0.04,
+            g:0.05, life:1.6 + Math.random()*0.6 });
+          beep(150, 0.10, 'sine', 0.013, {slide:0.5, wet:0.6, pan:candle.idx ? 0.5 : -0.5});
+        }
+      }else{
+        if(cl.userData.base !== undefined) cl.intensity = cl.userData.base * 0.5;
+        candle.t -= dt;
+        if(candle.t <= 0){
+          flames[candle.idx].visible = true;
+          if(cl.userData.base !== undefined) cl.intensity = cl.userData.base;
+          beep(310, 0.09, 'triangle', 0.018, {slide:1.5, wet:0.55, pan:candle.idx ? 0.5 : -0.5});
+          candle.st = 0; candle.cd = 12 + Math.random()*20;
+        }
+      }
       for(var i=0;i<flames.length;i++){
         var s = 1 + Math.sin(t*11 + i*2.1)*0.16 + Math.sin(t*23.7 + i)*0.08;
         flames[i].scale.set(0.030*s, 0.070*s, 0.030*s);
@@ -6504,18 +6531,20 @@ function scheduleAmbTick(){
     // 常规点音 + 随机插入的"人体音"：同一场景每次听到的都不一样
     var roll = Math.random();
     if(n === 'hall'){
-      if(roll < 0.35) clink();
-      else if(roll < 0.55) chewing();
-      else if(roll < 0.72) nailScrape();
-      else if(roll < 0.86) chairDrag();
-      else if(roll < 0.92) whisper();
+      if(roll < 0.33) clink();
+      else if(roll < 0.52) chewing();
+      else if(roll < 0.68) nailScrape();
+      else if(roll < 0.82) chairDrag();
+      else if(roll < 0.89) whisper();
+      else if(roll < 0.95) breathBehind();
       else knock3();
     }
     else if(n === 'corridor'){
-      if(roll < 0.35) drip();
-      else if(roll < 0.58) childLaugh();
-      else if(roll < 0.76) whisper();
-      else if(roll < 0.90) nailScrape();
+      if(roll < 0.32) drip();
+      else if(roll < 0.53) childLaugh();
+      else if(roll < 0.70) whisper();
+      else if(roll < 0.83) nailScrape();
+      else if(roll < 0.93) breathBehind();
       else knock3();
     }
     else if(n === 'stairs'){
@@ -6554,11 +6583,12 @@ function scheduleAmbTick(){
     }
     else if(n === 'home'){
       /* 家 = 本该最安全的地方，但安静里总有不对劲：低语、爬行声、偶尔心跳 */
-      if(roll < 0.30) creep();
-      else if(roll < 0.58) whisper();
-      else if(roll < 0.78) drip();
-      else if(roll < 0.90) nailScrape();
-      else if(roll < 0.96) childLaugh();
+      if(roll < 0.28) creep();
+      else if(roll < 0.52) whisper();
+      else if(roll < 0.70) drip();
+      else if(roll < 0.82) nailScrape();
+      else if(roll < 0.90) childLaugh();
+      else if(roll < 0.96) breathBehind();
       else knock3();
     }
     else if(n === 'yard'){
@@ -6715,6 +6745,28 @@ function whisper(){
               760 + Math.random()*1500, 'bandpass', 0.9, p * (0.8 + Math.random()*0.2));
       }, i*165 + Math.random()*70);
     })(i);
+  }
+}
+
+/* 贴着后脑的呼吸：吸——憋住——呼。憋住的那段空白比呼吸本身更吓人；
+   三成概率它突然失去耐心，急促的三口粗气一口比一口近，末了贴着同一侧耳朵低语 */
+function breathBehind(){
+  if(!cfg.sfx || mode !== 'play') return;
+  var side = (Math.random() < 0.5 ? -1 : 1) * (0.55 + Math.random()*0.3);
+  var t0 = 150 + Math.random()*250;
+  if(Math.random() < 0.30){
+    for(var i=0;i<3;i++){
+      (function(i){
+        setTimeout(function(){
+          if(mode !== 'play') return;
+          noise(0.16 - i*0.02, 0.014 + i*0.006, 620 - i*90, 'bandpass', 0.5, side*(0.85 + i*0.05));
+        }, t0 + i*290);
+      })(i);
+    }
+    setTimeout(function(){ if(mode === 'play') whisper(); }, t0 + 960);
+  }else{
+    setTimeout(function(){ if(mode !== 'play') return; noise(0.50, 0.009, 520, 'bandpass', 0.55, side); }, t0);
+    setTimeout(function(){ if(mode !== 'play') return; noise(0.65, 0.012, 430, 'bandpass', 0.60, side*0.9); }, t0 + 1350);
   }
 }
 
@@ -13127,6 +13179,19 @@ function flickLight(L, dur){
   ud.pat = [];
   var n = 3 + (Math.random()*4|0);
   for(var i=0;i<n;i++) ud.pat.push(Math.random() < 0.6 ? 0.04 : 1);
+  /* 电流滋滋：灯抖的每个暗拍，镇流器跟着短促尖叫一声——灯不稳，声音也不稳 */
+  if(cfg.sfx && mode === 'play'){
+    for(var k=0;k<n;k++){
+      if(ud.pat[k] < 1 && k*0.048 < dur){
+        (function(d){
+          setTimeout(function(){
+            if(mode !== 'play') return;
+            noise(0.05, 0.007, 2900 + Math.random()*900, 'bandpass', 0.18, Math.random()*0.5 - 0.25);
+          }, d);
+        })(k*48);
+      }
+    }
+  }
 }
 function updateDread(dt, now){
   dreadT += dt;
