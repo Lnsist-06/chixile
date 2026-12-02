@@ -37,6 +37,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;color:#e6dfd2;
   transform:translate(-50%,100%);will-change:transform,opacity;
   filter:blur(1.2px) brightness(.72) contrast(1.15)}
 #handCrawl svg{display:block;width:100%;height:100%}
+/* 贴上来的冷气：屏幕一角慢慢漫进一团发白的冷雾，两三息后又退回去——
+   有什么东西贴得很近在呼气。纯 DOM 叠层不进 three 场景，手机零开销 */
+#frostMist{position:fixed;width:56vw;height:56vh;pointer-events:none;z-index:4;opacity:0;
+  will-change:transform,opacity;filter:blur(14px);
+  background:radial-gradient(ellipse 52% 50% at 42% 44%,rgba(206,220,226,.40),rgba(190,206,214,.20) 46%,transparent 72%)}
 #grain{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:.09;background-repeat:repeat;animation:gm .5s steps(3) infinite}
 @keyframes gm{0%{background-position:0 0}33%{background-position:-12px 7px}66%{background-position:9px -11px}100%{background-position:0 0}}
 /* 三层叠加：场景色调（压暗偏色）/ 老式扫描线 / 瞬间黑屏闪烁 */
@@ -396,6 +401,7 @@ body.rot90{
     <rect x="50" y="138" width="48" height="24" rx="6"/>
   </g>
 </svg></div>
+<div id="frostMist" aria-hidden="true"></div>
 <div id="grain"></div>
 <div id="scan"></div>
 <div id="fpsb">-- FPS</div>
@@ -6559,9 +6565,10 @@ function scheduleAmbTick(){
       else knock3();
     }
     else if(n === 'corridor'){
-      if(roll < 0.32) drip();
-      else if(roll < 0.53) childLaugh();
-      else if(roll < 0.70) whisper();
+      if(roll < 0.28) drip();
+      else if(roll < 0.46) childLaugh();
+      else if(roll < 0.60) whisper();
+      else if(roll < 0.72) doorCreak();
       else if(roll < 0.83) nailScrape();
       else if(roll < 0.93) breathBehind();
       else knock3();
@@ -6573,9 +6580,10 @@ function scheduleAmbTick(){
       else childLaugh();
     }
     else if(n === 'cellar'){
-      if(roll < 0.4) drip();
-      else if(roll < 0.62) whisper();
-      else if(roll < 0.80) creep();
+      if(roll < 0.32) drip();
+      else if(roll < 0.52) whisper();
+      else if(roll < 0.68) doorCreak();
+      else if(roll < 0.82) creep();
       else nailScrape();
     }
     else if(n === 'kitchen'){
@@ -6603,11 +6611,12 @@ function scheduleAmbTick(){
     }
     else if(n === 'home'){
       /* 家 = 本该最安全的地方，但安静里总有不对劲：低语、爬行声、偶尔心跳 */
-      if(roll < 0.24) creep();
-      else if(roll < 0.36) bowlTap();
-      else if(roll < 0.52) whisper();
+      if(roll < 0.18) creep();
+      else if(roll < 0.30) doorCreak();
+      else if(roll < 0.42) bowlTap();
+      else if(roll < 0.56) whisper();
       else if(roll < 0.68) drip();
-      else if(roll < 0.80) nailScrape();
+      else if(roll < 0.79) nailScrape();
       else if(roll < 0.90) childLaugh();
       else if(roll < 0.96) breathBehind();
       else knock3();
@@ -6654,6 +6663,7 @@ function knock3(){
   if(!cfg.sfx) return;
   var s = Math.random() < 0.5 ? -1 : 1;
   var hits = [0, 0.20 + Math.random()*0.06, 0.58 + Math.random()*0.14];
+  vib([26, 150, 26, 150, 90]);
   for(var i=0; i<hits.length; i++){
     (function(dl, sd){
       setTimeout(function(){
@@ -6912,6 +6922,22 @@ function bowlTap(){
       }, dl*1000);
     })(t + 0.8 + Math.random()*0.7, -s*0.9);
   }
+}
+
+/* 门吱呀：黑暗里不知哪扇门被慢慢推开一条缝，停一停，又慢慢合上——
+   轴锈透了，声音拖得老长。你走过去看，每一扇门都关得好好的 */
+function doorCreak(){
+  if(!cfg.sfx) return;
+  var s = Math.random() < 0.5 ? -1 : 1;
+  var f = 140 + Math.random()*90;
+  beep(f, 1.6, 'sawtooth', 0.010, {slide:0.35, wet:0.55, tone:900, pan:s*0.8});
+  beep(f*2.7, 1.2, 'sine', 0.006, {slide:0.5, wet:0.7, tone:2200, pan:s*0.8, delay:180});
+  noise(0.9, 0.006, 700, 'bandpass', 0.35, s*0.7);
+  setTimeout(function(){                       // 合门那一下：短促闷响收尾
+    if(mode !== 'play') return;
+    noise(0.16, 0.022, 260, 'lowpass', 0.6, s*0.75);
+    beep(64, 0.18, 'sine', 0.030, {slide:0.5, wet:0.4, tone:320, pan:s*0.8});
+  }, 1900 + Math.random()*500);
 }
 
 /* 巷子：一沓纸钱被风贴着地面刮过去，沙沙几声，方向说不准 */
@@ -7761,6 +7787,7 @@ function invertCanvas(src){
 function showScare(){
   var host = $('scare'), cv = $('scarecv');
   if(!host || !cv) return;
+  vib([80, 50, 170]);
   if(!SCARE_FACE){ SCARE_FACE = buildScareFace(); SCARE_NEG = invertCanvas(SCARE_FACE); }
   if(!SCARE_NOISE) SCARE_NOISE = buildScareNoise();
 
@@ -12580,6 +12607,7 @@ function mpSelfHit(){
     noise(0.14, 0.11, 260, 'lowpass', 0.85);
     beep(72, 0.16, 'square', 0.045, {slide:0.5, wet:0.3});
     shakeT = Math.max(shakeT, 0.35);
+    vib([70, 45, 130]);
     setTimeout(function(){                                  // 半秒后身体砸地的闷响
       noise(0.5, 0.045, 400, 'lowpass', 0.6);
       beep(50, 0.5, 'sine', 0.035, {slide:0.6, wet:0.4, tone:200});
@@ -13447,6 +13475,43 @@ function updateHaunt(dt){
     }
   }
 
+  /* 天上掉下来的人：从上往下砸 → 硬直趴下 → 趴着不动，凑近或趴够了就凭空没了 */
+  if(fallFig){
+    var FF = fallFig;
+    FF.t += dt;
+    if(FF.st === 0){                                        // 直挺挺往下掉，越掉越快
+      var fl = Math.min(1, FF.t/0.42);
+      FF.fig.position.y = FF.gy + 3.6 - 3.58*fl*fl;
+      if(fl >= 1){
+        FF.st = 1; FF.t = 0;
+        noise(0.30, 0.14, 240, 'lowpass', 0.9);             // 砸地的闷响
+        beep(44, 0.5, 'sine', 0.055, {slide:0.5, wet:0.4, tone:180});
+        shakeT = Math.max(shakeT, 0.9);
+        vib([110, 50, 170]);
+        for(var fp=0; fp<8; fp++){                          // 溅起来的灰
+          spawnPart({ p:new T.Vector3(FF.x, FF.gy + 0.12, FF.z),
+            s:0.03 + Math.random()*0.03, col:0x8d867a,
+            vx:(Math.random()-0.5)*0.30, vy:0.25 + Math.random()*0.30, vz:(Math.random()-0.5)*0.30,
+            g:0.35, life:0.9 + Math.random()*0.5 });
+        }
+      }
+    }
+    else if(FF.st === 1){                                   // 像木板一样直挺挺倒下去，不挣扎
+      var fe = Math.min(1, FF.t/0.38), fs = fe*fe*(3-2*fe);
+      FF.fig.rotation.x = -1.50*fs;
+      FF.fig.position.y = FF.gy + 0.02;
+      if(fe >= 1){ FF.st = 2; FF.t = 0; FF.stay = 2.6 + Math.random()*1.6; }
+    }
+    else{                                                   // 趴着不动：你一凑近它就没影——它不想被看清
+      var pdx = P.x - FF.x, pdz = P.z - FF.z;
+      if(FF.t > FF.stay || (pdx*pdx + pdz*pdz) < 2.25){
+        root.remove(FF.fig);
+        fallFig = null;
+        whisper();
+      }
+    }
+  }
+
   if(mode !== 'play') return;
   hauntT -= dt;
   if(hauntT > 0) return;
@@ -13594,7 +13659,8 @@ document.addEventListener('visibilitychange', function(){
 });
 /* 自适应分辨率：卡顿了就把像素比一档一档降下来，只降不升，免得来回抖 */
 var prCap = Math.min(window.devicePixelRatio||1, PR_BASE);
-var perfAcc = 0, perfN = 0, shadowTick = 0, shadowsKilled = false, wispT = 26 + Math.random()*28, handT = 50 + Math.random()*70;
+var perfAcc = 0, perfN = 0, shadowTick = 0, shadowsKilled = false, wispT = 26 + Math.random()*28, handT = 50 + Math.random()*70,
+    frostT = 40 + Math.random()*50, dropT = 100 + Math.random()*70, fallFig = null;
 function perfWatch(dt){
   perfAcc += dt; perfN++;
   if(perfN < 90) return;
@@ -13658,7 +13724,59 @@ function handCrawlFx(){
     if(mode !== 'play') return;
     noise(0.30, 0.013, 1900, 'bandpass', 0.55, sd);        // 指甲刮过桌沿/门板
     noise(0.55, 0.007, 460, 'lowpass', 0.40, sd*0.6);      // 袖子布料蹭着什么
+    vib(40);
   }, durUp*0.70);
+}
+/* 手机震动：吓人的东西不该只有声音——手里这一下比十句台词都直接。
+   没有震动能力的设备（电脑 / iOS 网页）自动跳过，零副作用 */
+function vib(p){
+  try{ if(navigator.vibrate) navigator.vibrate(p); }catch(e){}
+}
+/* 冷气贴屏：一团发白的冷雾从屏幕一角慢慢漫进来，两三息后又退回去。
+   配同侧的冷嘶声和两口气音——有什么东西贴得很近，正在冲着你的后颈呼气 */
+function frostFx(){
+  var el = $('frostMist'); if(!el) return;
+  var corner = (Math.random()*4)|0;
+  try{
+    el.style.left = (corner%2 ? 'auto' : '0');
+    el.style.right = (corner%2 ? '0' : 'auto');
+    el.style.top = (corner < 2 ? '0' : 'auto');
+    el.style.bottom = (corner < 2 ? 'auto' : '0');
+    el.animate([
+      {transform:'translate(-100%,-100%)', opacity:0},
+      {opacity:0.85, offset:0.5},
+      {transform:'translate(-22%,-22%)', opacity:0.9, offset:0.72},
+      {transform:'translate(-22%,-22%)', opacity:0.8, offset:0.85},
+      {transform:'translate(-100%,-100%)', opacity:0}
+    ], {duration:3400 + Math.random()*900, easing:'cubic-bezier(.35,.2,.45,1)'});
+  }catch(e){}
+  var sd = corner%2 ? 0.8 : -0.8;
+  setTimeout(function(){
+    if(mode !== 'play') return;
+    noise(1.6, 0.006, 5200, 'highpass', 0.5, sd);      // 冷气的嘶
+  }, 1100);
+  setTimeout(function(){
+    if(mode !== 'play') return;
+    noise(0.5, 0.010, 380, 'lowpass', 0.5, sd*0.85);   // 一口呼气
+    setTimeout(function(){ if(mode==='play') noise(0.42, 0.008, 340, 'lowpass', 0.5, sd*0.85); }, 900);  // 又一口
+  }, 1500);
+  vib(28);
+}
+/* 天上掉下一个人：走着走着，前面两三米的地方，整个人从上面直挺挺砸下来。
+   砸地的闷响、溅起来的灰、手一麻——它趴在那儿一动不动。
+   你凑近想看清楚，它就没影了；不凑近，趴够了几秒它自己也没影了 */
+function fallPersonFx(){
+  if(fallFig) return;
+  var ang = P.yaw + (Math.random()-0.5)*0.7;
+  var dist = 2.4 + Math.random()*1.4;
+  var fx = P.x - Math.sin(ang)*dist, fz = P.z - Math.cos(ang)*dist;
+  var gy = groundFn(fx, fz);
+  var fig = mkShadow(1.66 + Math.random()*0.16);
+  fig.position.set(fx, gy + 3.6, fz);
+  fig.rotation.y = Math.atan2(P.x - fx, P.z - fz);   // 脸朝着你掉下来
+  root.add(fig);
+  fallFig = { fig:fig, x:fx, z:fz, gy:gy, st:0, t:0 };
+  noise(0.55, 0.020, 850, 'bandpass', 0.4);           // 落下来破风的声音
 }
 /* 全场静止：大厅里的筷子同时停下，整桌人转过头来看你，几秒后又接着吃 */
 function startStare(){
@@ -13924,6 +14042,18 @@ function stepLoop(now){
   if(handT <= 0){
     handT = 75 + Math.random()*85;
     if(mode === 'play' && !document.hidden && Math.random() < 0.6) handCrawlFx();
+  }
+  /* 冷气贴屏的调度 */
+  frostT -= dt;
+  if(frostT <= 0){
+    frostT = 90 + Math.random()*80;
+    if(mode === 'play' && !document.hidden && Math.random() < 0.55) frostFx();
+  }
+  /* 天上掉人的调度：一局里至多一两回，落下那一下才值钱。剧情演出中不掉 */
+  dropT -= dt;
+  if(dropT <= 0){
+    dropT = 110 + Math.random()*120;
+    if(mode === 'play' && !document.hidden && !ACT && Math.random() < 0.5) fallPersonFx();
   }
   // 幕卡倒计时；一旦有人开始说话，幕卡立刻让位（不能挡台词）
   if(actCardT > 0){
