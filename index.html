@@ -245,6 +245,36 @@ body.rot90{
 #joyk{position:absolute;left:50%;top:50%;width:calc(46px*var(--tbscale,1));height:calc(46px*var(--tbscale,1));
   margin:calc(-23px*var(--tbscale,1)) 0 0 calc(-23px*var(--tbscale,1));border-radius:50%;
   background:rgba(220,210,190,.16);border:1px solid rgba(220,210,190,.3)}
+/* ============ 多人联机面板 ============ */
+#mpPanel{position:fixed;inset:0;z-index:33;display:none;justify-content:center;align-items:center;
+  background:rgba(5,4,4,.92)}
+#mpPanel.on{display:flex}
+#mpbox{width:min(420px,92vw);max-height:86vh;overflow:auto;background:linear-gradient(180deg,#100d0c,#080706);
+  border:1px solid rgba(192,67,47,.35);border-radius:8px;padding:18px 16px;
+  box-shadow:0 12px 44px rgba(0,0,0,.7)}
+#mpbox h3{font-size:13px;letter-spacing:.4em;color:#c0432f;margin-bottom:12px;font-weight:500;text-align:center}
+#mpcode{font-size:34px;letter-spacing:.35em;text-align:center;color:#e8d9c0;
+  font-family:Consolas,monospace;margin:6px 0 2px;min-height:40px}
+#mpsub{font-size:11px;color:#8d8071;text-align:center;margin-bottom:10px;line-height:1.5}
+#mpbtns{display:flex;gap:8px;margin-top:6px}
+#mpbtns .btn{flex:1;padding:10px 0;font-size:12px;letter-spacing:.2em}
+#mpin{width:100%;box-sizing:border-box;background:#0c0a09;border:1px solid rgba(200,190,170,.25);
+  color:#e8d9c0;font-size:22px;letter-spacing:.4em;text-align:center;font-family:Consolas,monospace;
+  padding:8px 0;border-radius:6px;outline:none}
+#mpin:focus{border-color:rgba(192,67,47,.6)}
+#mpright{margin-top:12px;border-top:1px solid rgba(192,67,47,.25);padding-top:10px}
+#mpright h4{font-size:11px;letter-spacing:.3em;color:#8d8071;margin:0 0 8px;font-weight:400}
+.mppl{display:flex;align-items:center;gap:8px;padding:5px 2px;font-size:13px;color:#d9cdb8}
+.mppl .dot{width:8px;height:8px;border-radius:50%;background:#5c544a;flex:none}
+.mppl.on .dot{background:#c0432f;box-shadow:0 0 6px rgba(192,67,47,.8)}
+.mppl .tag{font-size:10px;color:#c0432f;margin-left:auto;letter-spacing:.1em}
+#mpmsg{font-size:11px;color:#b0553f;min-height:16px;margin-top:8px;text-align:center;line-height:1.4}
+/* 游戏内左上角的联机状态小牌：房号 + 在线人数 */
+#mpChip{position:fixed;left:calc(12px*var(--tbscale,1));top:calc(10px*var(--tbscale,1));z-index:30;
+  display:none;background:rgba(8,6,5,.6);border:1px solid rgba(192,67,47,.3);border-radius:6px;
+  padding:5px 10px;font-size:11px;color:#c9bda6;letter-spacing:.12em;line-height:1.5;
+  pointer-events:none;white-space:pre-line}
+#mpChip.on{display:block}
 /* 右上角的设置入口：进游戏之后才出现（封面上用开始按钮下面的那个设置） */
 #btnGear{position:fixed;right:calc(14px*var(--tbscale,1));top:calc(12px*var(--tbscale,1));z-index:31;
   width:calc(42px*var(--tbscale,1));height:calc(42px*var(--tbscale,1));border-radius:50%;
@@ -574,6 +604,7 @@ body.rot90{
     <div class="btns">
       <button class="btn" id="btnStart">开 始 游 戏</button>
       <button class="btn sm" id="btnCont" style="display:none">继 续 游 戏</button>
+      <button class="btn sm" id="btnMP">多 人 联 机</button>
       <button class="btn sm" id="btnSet">设 置</button>
     </div>
   </div>
@@ -612,6 +643,44 @@ body.rot90{
     <button class="btn sm" id="btnExit">保 存 并 退 出</button>
   </div>
 </div></div>
+<div id="mpPanel"><div id="mpbox">
+  <h3>多 人 联 机</h3>
+  <div id="mphome">
+    <div id="mpsub">同一 WiFi / 局域网下一起玩。<br>最多 4 人一桌，房主开局，剧情跟着房主走。</div>
+    <div id="mpbtns">
+      <button class="btn sm" id="btnMkRoom">创 建 房 间</button>
+      <button class="btn sm" id="btnJoin">加 入 房 间</button>
+    </div>
+    <div id="mpmsg1"></div>
+  </div>
+  <div id="mphost" style="display:none">
+    <div id="mpsub">把这四位房号告诉同一网里的人：</div>
+    <div id="mpcode">····</div>
+    <div id="mpright">
+      <h4>已入席（右侧名单）</h4>
+      <div id="mpList"></div>
+    </div>
+    <div id="mpbtns">
+      <button class="btn sm" id="btnMpStart" style="flex:2">开 始 游 戏</button>
+      <button class="btn sm" id="btnMpClose">解 散</button>
+    </div>
+    <div id="mpmsg2"></div>
+  </div>
+  <div id="mpjoin" style="display:none">
+    <div id="mpsub">输入房主屏幕上的四位房号：</div>
+    <input id="mpin" inputmode="numeric" maxlength="4" placeholder="0000">
+    <div id="mpright" style="display:none">
+      <h4>已入席</h4>
+      <div id="mpList2"></div>
+    </div>
+    <div id="mpbtns">
+      <button class="btn sm" id="btnMpGo">加 入</button>
+      <button class="btn sm" id="btnMpBack">返 回</button>
+    </div>
+    <div id="mpmsg3"></div>
+  </div>
+</div></div>
+<div id="mpChip"></div>
 <div id="endcard">
   <div class="big">我 醒 了</div>
   <div class="p">这 是 我 的 梦</div>
@@ -9051,6 +9120,7 @@ function goStep(){
   var s = STORY[stepIdx];
   if(!s){ finish(); return; }
   saveGame();                // 每一步开始都自动存档：这一步开头就是读档点
+  if(MP.on && MP.isHost) mpSendAll({t:'step', idx:stepIdx});   // 联机：房主推进，全桌跟上
   lookHold = null;
 
   /* 这一步属于哪个场景：自己带 sc 就用它；没有（章节中间的步）就往前找最近的 sc。
@@ -11582,6 +11652,281 @@ window.addEventListener('wheel', function(e){
   if(mode === 'diary') turnDiary(e.deltaY > 0 ? 1 : -1);
 }, {passive:true});
 
+/* ============ 多人联机（局域网同桌） ============
+   房主创建房间 → 生成四位房号 → 同一网里的人输入房号加入（最多 4 人）→ 房主点开始 → 一起进游戏。
+   剧情跟着房主走：房主每走一步，所有人同步到同一步。各自能自由走动，互相能看见（黑色人影）。
+   联机层全部包在 try/catch 里：CDN 加载失败 / 断网 / 房主掉线，都只是回到单机，绝不影响单机模式。 */
+var MP = {
+  on:false, isHost:false, code:'', peer:null, conns:[],          // 房主：所有连接
+  hostConn:null,                                                  // 客机：连房主的线
+  players:[],                                                     // [{name, slot, ready}]
+  myName:'我', slots:[],                                          // slot 分配
+  ghosts:{},                                                      // slot -> {fig, tx,tz,ty,yaw}
+  posT:0, started:false
+};
+function mpMsg(t){
+  for(var i=1;i<=3;i++){ var el=$('mpmsg'+i); if(el) el.textContent=t||''; }
+}
+function mpLoadPeer(){
+  /* 按需动态加载 PeerJS（信令只用来「敲门」，真正的数据走设备直连 —— 同一网内不出路由器） */
+  return new Promise(function(res, rej){
+    try{
+      if(window.Peer) return res();
+      var s=document.createElement('script');
+      s.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+      s.onload=function(){ res(); };
+      s.onerror=function(){
+        s.remove();
+        var s2=document.createElement('script');
+        s2.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+        s2.onload=function(){ res(); };
+        s2.onerror=function(){ rej(new Error('CDN 加载失败')); };
+        document.head.appendChild(s2);
+      };
+      document.head.appendChild(s);
+    }catch(e){ rej(e); }
+  });
+}
+function mpRenderList(listId){
+  var el=$(listId); if(!el) return;
+  var h='';
+  for(var i=0;i<MP.players.length;i++){
+    var p=MP.players[i];
+    h+='<div class="mppl on"><span class="dot"></span>'+(p.name||'宾客')+(p.slot===0?'<span class="tag">房主</span>':'')+'</div>';
+  }
+  for(var k=MP.players.length;k<4;k++){
+    h+='<div class="mppl"><span class="dot"></span>空 位</div>';
+  }
+  el.innerHTML=h;
+}
+function mpRoster(){
+  /* 房主广播最新名单：[{name, slot}] */
+  var ps=[]; for(var i=0;i<MP.players.length;i++) ps.push({name:MP.players[i].name, slot:MP.players[i].slot});
+  mpSendAll({t:'lobby', ps:ps});
+}
+function mpSendAll(m){
+  try{
+    var s=JSON.stringify(m);
+    for(var i=0;i<MP.conns.length;i++){ if(MP.conns[i].open) MP.conns[i].send(s); }
+  }catch(e){}
+}
+function mpSend(m){ if(MP.hostConn && MP.hostConn.open) try{ MP.hostConn.send(JSON.stringify(m)); }catch(e){} }
+function mpChip(){
+  try{
+    var el=$('mpChip');
+    if(!MP.started){ el.classList.remove('on'); return; }
+    el.textContent='房号 '+MP.code+' · 同席 '+MP.players.length+'/4';
+    el.classList.add('on');
+  }catch(e){}
+}
+/* ---- 房主：创建房间 ---- */
+function mpCreate(){
+  mpMsg('正在创建房间…');
+  mpLoadPeer().then(function(){
+    var code=('0000'+(Math.random()*10000|0)).slice(-4);
+    var peer=new Peer('chixi-lv-'+code, {debug:0});
+    MP.peer=peer; MP.isHost=true; MP.code=code;
+    peer.on('open', function(){
+      MP.players=[{name:MP.myName+'（房主）', slot:0}];
+      MP.mySlot=0;
+      MP.slots=[0];
+      $('mphome').style.display='none';
+      $('mphost').style.display='';
+      $('mpcode').textContent=code;
+      mpRenderList('mpList');
+      mpMsg('房间已开。等人入席，齐了点「开始游戏」。');
+      uiClick();
+    });
+    peer.on('connection', function(conn){
+      conn.on('open', function(){
+        if(MP.players.length>=4){ try{conn.send(JSON.stringify({t:'full'}));}catch(e){} setTimeout(function(){conn.close();},300); return; }
+        var slot=MP.slots.length? Math.max.apply(null,MP.slots)+1 : 1;
+        MP.slots.push(slot);
+        MP.players.push({name:'宾客', slot:slot, conn:conn});
+        MP.conns.push(conn);
+        try{ conn.send(JSON.stringify({t:'welcome', slot:slot, code:MP.code})); }catch(e){}
+        mpRoster(); mpRenderList('mpList'); mpChip();
+      });
+      conn.on('data', function(d){ mpHostData(conn, d); });
+      conn.on('close', function(){ mpHostDrop(conn); });
+      conn.on('error', function(){ mpHostDrop(conn); });
+    });
+    peer.on('error', function(err){
+      if(err && err.type==='unavailable-id'){ try{peer.destroy();}catch(e){} MP.peer=null; mpCreate(); return; }   // 房号撞了：换一个重来
+      mpMsg('创建失败：'+(err&&err.type||'网络问题'));
+    });
+  }).catch(function(){ mpMsg('联机组件加载失败，检查网络后再试。'); });
+}
+function mpHostDrop(conn){
+  try{
+    var pi=-1;
+    for(var i=0;i<MP.players.length;i++){ if(MP.players[i].conn===conn){ pi=i; break; } }
+    if(pi<0) return;
+    var slot=MP.players[pi].slot;
+    MP.players.splice(pi,1);
+    var ci=MP.conns.indexOf(conn); if(ci>=0) MP.conns.splice(ci,1);
+    MP.slots=MP.slots.filter(function(s){ return s!==slot; });
+    delete MP.ghosts[slot];
+    mpRoster(); mpRenderList('mpList'); mpChip();
+  }catch(e){}
+}
+function mpHostData(conn, raw){
+  try{
+    var d=typeof raw==='string'? JSON.parse(raw): raw;
+    if(d.t==='hi'){
+      for(var i=0;i<MP.players.length;i++){ if(MP.players[i].conn===conn){ MP.players[i].name=(d.name||'宾客').slice(0,6); break; } }
+      mpRoster(); mpRenderList('mpList');
+    }
+    else if(d.t==='p' && MP.started){                          // 客机位置 → 转发给全桌
+      d.slot=-1; var s2=JSON.stringify({t:'P', ps:[d]});
+      for(var j=0;j<MP.conns.length;j++){ if(MP.conns[j]!==conn && MP.conns[j].open) MP.conns[j].send(s2); }
+      mpApplyPos(d);
+    }
+  }catch(e){}
+}
+/* ---- 客机：加入房间 ---- */
+function mpJoin(code){
+  if(!/^\d{4}$/.test(code)){ mpMsg('房号是四位数。'); return; }
+  mpMsg('正在搜索房间 '+code+'…');
+  mpLoadPeer().then(function(){
+    var peer=new Peer({debug:0});
+    MP.peer=peer; MP.isHost=false; MP.code=code;
+    peer.on('open', function(){
+      var conn=peer.connect('chixi-lv-'+code, {reliable:true});
+      MP.hostConn=conn;
+      conn.on('open', function(){
+        try{ conn.send(JSON.stringify({t:'hi', name:MP.myName})); }catch(e){}
+        $('mphome').style.display='none';
+        $('mpjoin').style.display='';
+        $('mpright').style.display='';
+        mpMsg('已连上房间 '+code+'，等房主开始。');
+        uiClick();
+      });
+      conn.on('data', function(d){ mpClientData(d); });
+      conn.on('close', function(){ mpMsg('房主解散了房间。'); mpShutdown(true); });
+      conn.on('error', function(){ mpMsg('连接失败：房号不对，或者房主已经关了。'); });
+    });
+    peer.on('error', function(){
+      mpMsg('找不到房间 '+code+'：房号不对，或者房主还没建好。');
+    });
+  }).catch(function(){ mpMsg('联机组件加载失败，检查网络后再试。'); });
+}
+function mpClientData(raw){
+  try{
+    var d=typeof raw==='string'? JSON.parse(raw): raw;
+    if(d.t==='full'){ mpMsg('这张桌坐满了（最多 4 人）。'); return; }
+    if(d.t==='bye'){ mpMsg('房主解散了房间。'); mpShutdown(); return; }
+    if(d.t==='welcome'){ MP.mySlot=d.slot; }
+    else if(d.t==='lobby'){
+      MP.players=d.ps||[];
+      mpRenderList('mpList2');
+      if(!MP.started) mpMsg('已入席 · 同席 '+MP.players.length+'/4，等房主开始。');
+    }
+    else if(d.t==='start'){ mpBegin(); }
+    else if(d.t==='step'){ mpSyncStep(d.idx); }
+    else if(d.t==='P'){ for(var i=0;i<(d.ps||[]).length;i++) mpApplyPos(d.ps[i]); }
+  }catch(e){}
+}
+/* ---- 剧情同步：客户端跳到房主那一步 ---- */
+function mpSyncStep(idx){
+  try{
+    if(!MP.started || MP.isHost) return;
+    if(idx<=stepIdx) return;
+    /* 把还开着的对白/动作层收掉，直接跳到房主的进度 */
+    try{ if(ACT) ACT.done=true; }catch(e){}
+    try{ $('intro').classList.remove('on'); mode='play'; }catch(e){}
+    while(stepIdx<idx-1){ stepIdx++; }        // 快进（正常是逐格跟，这里兜底防漏包）
+    stepIdx=idx-1;
+    goStep();
+  }catch(e){}
+}
+/* ---- 幽灵人影：同席的人在你世界里长这样 ---- */
+function mpApplyPos(d){
+  try{
+    if(d.slot===MP.mySlot) return;
+    var g=MP.ghosts[d.slot];
+    if(!g){
+      var fig=mkShadow(1.70);
+      fig.userData.mpg=1;
+      root.add(fig);
+      g=MP.ghosts[d.slot]={fig:fig, x:d.x, z:d.z, y:d.y, yaw:d.yaw||0};
+    }
+    g.tx=d.x; g.tz=d.z; g.ty=d.y; g.tyaw=d.yaw||0;
+    g.seen=animT;
+  }catch(e){}
+}
+function mpFrame(dt){
+  try{
+    if(!MP.started) return;
+    /* 发自己的位置（房主也发，客人只发给房主） */
+    MP.posT-=dt;
+    if(MP.posT<=0){
+      MP.posT=0.12;
+      var m={t:'p', slot:MP.mySlot, x:P.x, z:P.z, y:P.y, yaw:P.yaw};
+      if(MP.isHost){ mpSendAll({t:'P', ps:[m]}); }
+      else mpSend(m);
+    }
+    /* 幽灵平滑移动；1.5 秒没动静就藏起来（掉线的人不该杵在那） */
+    for(var k in MP.ghosts){
+      var g=MP.ghosts[k];
+      if(g.tx!==undefined){
+        if(g.fig.parent!==root){                   // 换场景 root 被重建、材质也被销毁了：整个重建一个人影
+          try{ root.remove(g.fig); }catch(e){}
+          g.fig=mkShadow(1.70); g.fig.userData.mpg=1;
+          root.add(g.fig);
+        }
+        var f=Math.min(1, dt*7);
+        g.x+=(g.tx-g.x)*f; g.z+=(g.tz-g.z)*f; g.yaw+=(((g.tyaw-g.yaw+Math.PI*3)%(Math.PI*2))-Math.PI)*f;
+        g.fig.position.set(g.x, g.y, g.z);
+        g.fig.rotation.y=g.yaw;
+        g.fig.visible=(animT-g.seen)<1.5;
+      }
+    }
+  }catch(e){}
+}
+/* ---- 房主点开始 ---- */
+function mpBegin(){
+  try{
+    $('mpPanel').classList.remove('on');
+    MP.started=true; MP.on=true;
+    mpChip();
+    if(MP.isHost){ mpSendAll({t:'start'}); }
+    startGame();
+  }catch(e){}
+}
+function mpShutdown(){
+  try{
+    if(MP.peer){ try{MP.peer.destroy();}catch(e){} }
+    MP.peer=null; MP.conns=[]; MP.hostConn=null; MP.started=false; MP.on=false;
+    MP.players=[]; MP.slots=[]; MP.ghosts={};
+    for(var k in MP.ghosts){}    // ghosts 已清
+    try{ $('mpPanel').classList.remove('on'); }catch(e){}
+    try{ $('mphome').style.display=''; $('mphost').style.display='none'; $('mpjoin').style.display='none'; $('mpright').style.display='none'; }catch(e){}
+    try{ $('mpChip').classList.remove('on'); }catch(e){}
+    try{ $('mpcode').textContent='····'; $('mpin').value=''; }catch(e){}
+    mpMsg('');
+  }catch(e){}
+}
+/* ---- 入口按钮 ---- */
+$('btnMP').addEventListener('click', function(){
+  ac(); uiClick();
+  $('mpPanel').classList.add('on');
+  $('mphome').style.display=''; $('mphost').style.display='none'; $('mpjoin').style.display='none';
+  mpMsg('');
+});
+$('btnMkRoom').addEventListener('click', function(){ ac(); uiClick(); mpCreate(); });
+$('btnJoin').addEventListener('click', function(){
+  ac(); uiClick();
+  $('mphome').style.display='none'; $('mpjoin').style.display='';
+  setTimeout(function(){ try{$('mpin').focus();}catch(e){} }, 60);
+});
+$('btnMpBack').addEventListener('click', function(){ ac(); uiClick(); mpShutdown(); $('mphome').style.display=''; });
+$('btnMpClose').addEventListener('click', function(){ ac(); uiClick(); mpSendAll({t:'bye'}); mpShutdown(); });
+$('btnMpGo').addEventListener('click', function(){ ac(); uiClick(); mpJoin(($('mpin').value||'').replace(/\D/g,'')); });
+$('btnMpStart').addEventListener('click', function(){ ac(); uiClick(); mpBegin(); });
+$('mpin').addEventListener('keydown', function(e){ if(e.key==='Enter'){ mpJoin(($('mpin').value||'').replace(/\D/g,'')); } });
+window.addEventListener('beforeunload', function(){ try{ if(MP.peer) MP.peer.destroy(); }catch(e){} });
+
 /* ============ 菜单 / 设置 ============ */
 var resumeMode = 'play';
 function openMenu(){
@@ -11793,7 +12138,7 @@ $('btnCont').addEventListener('click', function(){
 /* iPhone 兜底：某些 iOS 环境（内嵌浏览器、竖屏自转布局）下，合成的 click 会丢，
    点「开始游戏」没反应。直接在按钮上监听 touchend 手动触发一次 click，
    preventDefault 掉原生合成，不会双开 */
-['btnStart','btnCont','btnSet','btnGear','btnAgain','btnDead','btnRestart','btnExit'].forEach(function(id){
+['btnStart','btnCont','btnSet','btnGear','btnAgain','btnDead','btnRestart','btnExit','btnMP','btnMkRoom','btnJoin','btnMpBack','btnMpClose','btnMpGo','btnMpStart'].forEach(function(id){
   var el = $(id); if(!el) return;
   el.addEventListener('touchend', function(ev){
     ev.preventDefault(); ev.stopPropagation();
@@ -12619,6 +12964,7 @@ function stepLoop(now){
   updateDread(dt, now);
   updateHaunt(dt);
   updateHomeFx(dt);
+  mpFrame(dt);                     // 联机：发自己的位置 + 平滑挪动同席的人影
   updateDust(dt, animT);
   if(punchT > 0){
     punchT -= dt;
