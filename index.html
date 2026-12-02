@@ -11931,6 +11931,122 @@ var MP_ICE = { iceServers: [
   {urls:'turn:openrelay.metered.ca:443', username:'openrelayproject', credential:'openrelayproject'},
   {urls:'turn:openrelay.metered.ca:443?transport=tcp', username:'openrelayproject', credential:'openrelayproject'}
 ]};
+
+/* ---- 云端中继兜底：P2P 打洞失败时走公共 MQTT 中转 ----
+   打洞（ICE）能不能成看 NAT 脸色：家里宽带 ↔ 手机流量这种跨网组合经常失败。
+   这套兜底不赌运气：房主建房就常驻订阅上行频道，客机直连 15 秒失败后自动切中继。
+   协议零改动——中继上收到的消息走和 P2P 完全相同的 mpHostData / mpClientData。 */
+var MP_MQTT_URLS = ['wss://broker-cn.emqx.io:8084/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+function mpLoadMqtt(){
+  return new Promise(function(res, rej){
+    try{
+      if(window.mqtt) return res();
+      var s=document.createElement('script');
+      s.src='https://unpkg.com/mqtt/dist/mqtt.min.js';
+      s.onload=function(){ res(); };
+      s.onerror=function(){
+        s.remove();
+        var s2=document.createElement('script');
+        s2.src='https://cdn.jsdelivr.net/npm/mqtt/dist/mqtt.min.js';
+        s2.onload=function(){ res(); };
+        s2.onerror=function(){ rej(new Error('中继组件加载失败')); };
+        document.head.appendChild(s2);
+      };
+      document.head.appendChild(s);
+    }catch(e){ rej(e); }
+  });
+}
+function mpMqttConnect(){
+  return new Promise(function(res, rej){
+    if(MP.mqtt && MP.mqtt.connected && MP.mqtt.client) return res(MP.mqtt.client);
+    mpLoadMqtt().then(function(){
+      try{
+        var cid='chixi'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+        var cli=window.mqtt.connect({
+          clientId:cid, clean:true, reconnectPeriod:2000, connectTimeout:6000,
+          will:{topic:'chixi/mp/'+MP.code+'/up', payload:'{"t":"relaybye","from":"'+cid+'"}', qos:0, retain:false}
+        });
+        var done=false;
+        var failTmr=setTimeout(function(){
+          if(done) return; done=true;
+          try{ cli.end(true); }catch(e){}
+          rej(new Error('relay-timeout'));
+        }, 9000);
+        cli.on('connect', function(){
+          if(done) return; done=true; clearTimeout(failTmr);
+          if(!MP.mqtt) MP.mqtt={from:cid};
+          MP.mqtt.client=cli; MP.mqtt.connected=true;
+          res(cli);
+        });
+        cli.on('close', function(){ if(MP.mqtt && MP.mqtt.client===cli) MP.mqtt.connected=false; });
+      }catch(e){ rej(e); }
+    }).catch(rej);
+  });
+}
+function mpRelayPub(topic, obj){
+  try{
+    if(MP.mqtt && MP.mqtt.connected && MP.mqtt.client){ MP.mqtt.client.publish(topic, JSON.stringify(obj), {qos:0}); return true; }
+  }catch(e){}
+  return false;
+}
+function mpSendTo(conn, m){
+  if(conn && conn.relay){ m.to=conn.from; mpRelayPub('chixi/mp/'+MP.code+'/down', m); return; }
+  if(conn && conn.open){ try{ conn.send(JSON.stringify(m)); }catch(e){} }
+}
+/* 房主：建房起就常驻监听中继频道——中继客机随到随收，直连客机照走 P2P */
+function mpRelayHostStart(){
+  if(MP.mqttHostOn || !MP.isHost) return;
+  MP.mqttHostOn=true;
+  mpMqttConnect().then(function(cli){
+    cli.subscribe('chixi/mp/'+MP.code+'/up', {qos:0});
+    cli.on('message', function(topic, payload){
+      if(MP.code==='' || topic !== 'chixi/mp/'+MP.code+'/up') return;
+      try{
+        var d=JSON.parse(payload.toString());
+        if(d.from===MP.mqtt.from) return;
+        var from=d.from||'?';
+        if(!MP.relayGuests) MP.relayGuests={};
+        var vc=MP.relayGuests[from];
+        if(!vc) vc=MP.relayGuests[from]={relay:true, from:from, open:true};
+        if(d.t==='relaybye'){ mpHostDrop(vc); delete MP.relayGuests[from]; return; }
+        if(d.t==='hi'){
+          var exists=false;
+          for(var i=0;i<MP.players.length;i++){ if(MP.players[i].conn && MP.players[i].conn.from===from){ exists=true; break; } }
+          if(exists) return;
+          if(MP.players.length>=4){ mpRelayPub('chixi/mp/'+MP.code+'/down', {t:'full', to:from}); return; }
+          var slot=MP.slots.length? Math.max.apply(null,MP.slots)+1 : 1;
+          MP.slots.push(slot);
+          var nm=mpSafeName(d.name)||'宾客';
+          MP.players.push({name:nm, slot:slot, g:(d.g==='m'?'m':'f'), conn:vc});
+          mpRelayPub('chixi/mp/'+MP.code+'/down', {t:'welcome', slot:slot, code:MP.code, started:MP.started, to:from});
+          mpRoster(); mpRenderList('mpList'); mpChip();
+          if(MP.started){ mpSendAll({t:'joined', name:nm}); mpToast(nm+' 加入了'); }
+          return;
+        }
+        mpHostData(vc, d);
+      }catch(e){}
+    });
+  }).catch(function(){ MP.mqttHostOn=false; });   // 中继暂时连不上不重试：直连还在跑
+}
+/* 客机：直连失败后的自动中继加入 */
+function mpRelayJoin(){
+  mpMqttConnect().then(function(cli){
+    cli.subscribe('chixi/mp/'+MP.code+'/down', {qos:0}, function(){
+      cli.on('message', function(topic, payload){
+        try{
+          var d=JSON.parse(payload.toString());
+          if(d.to && MP.mqtt && d.to!==MP.mqtt.from) return;   // 定向消息只归收件人
+          if(d.from && MP.mqtt && d.from===MP.mqtt.from) return;
+          mpClientData(d);
+        }catch(e){}
+      });
+      mpRelayPub('chixi/mp/'+MP.code+'/up', {t:'hi', name:MP.myName, g:MP.myGender, from:MP.mqtt.from});
+      mpMsg('已切换云端中继，正在加入房间 '+MP.code+'…');
+    });
+  }).catch(function(){
+    mpMsg('中继也连不上（网络受限）：让房主把四位房号报给你重试一次，或同一 WiFi 直连。');
+  });
+}
 function mpRenderList(listId){
   var el=$(listId); if(!el) return;
   var h='';
@@ -11952,9 +12068,13 @@ function mpSendAll(m){
   try{
     var s=JSON.stringify(m);
     for(var i=0;i<MP.conns.length;i++){ if(MP.conns[i].open) MP.conns[i].send(s); }
+    if(MP.isHost) mpRelayPub('chixi/mp/'+MP.code+'/down', m);   // 中继客机也收同一份广播
   }catch(e){}
 }
-function mpSend(m){ if(MP.hostConn && MP.hostConn.open) try{ MP.hostConn.send(JSON.stringify(m)); }catch(e){} }
+function mpSend(m){
+  if(MP.hostConn && MP.hostConn.open){ try{ MP.hostConn.send(JSON.stringify(m)); }catch(e){} return; }
+  if(MP.mqtt && MP.mqtt.connected){ try{ m.from=MP.mqtt.from; mpRelayPub('chixi/mp/'+MP.code+'/up', m); }catch(e){} }
+}
 function mpChip(){
   try{
     var el=$('mpChip');
@@ -11991,6 +12111,7 @@ function mpCreate(){
       mpRenderList('mpList');
       mpMsg('房间已开。等人入席，齐了点「开始游戏」。');
       uiClick();
+      mpRelayHostStart();   // 中继监听随房间常驻：跨网络的客人直连失败也能自动切进来
     });
     peer.on('connection', function(conn){
       conn.on('open', function(){
@@ -12075,7 +12196,9 @@ function mpJoin(code){
       if(joined) return;
       try{ peer.destroy(); }catch(e){}
       if(MP.peer===peer){ MP.peer=null; MP.hostConn=null; }
-      mpMsg('15 秒没连上——信令通了，但两台设备的数据直连失败。通常是网络隔离：① 两人连同一个 WiFi，路由器别开「AP隔离/访客网络」② 还不行就其中一人开手机热点、另一人连热点 ③ 房主退回封面重新创建，用新四位房号再加。');
+      /* 直连打洞失败：自动切云端中继——WiFi/流量/跨运营商都能通 */
+      mpMsg('直连打洞失败，正在自动切换云端中继…');
+      mpRelayJoin();
     }, 15000);
     peer.on('open', function(){
       var conn=peer.connect('chixi-lv-'+code, {reliable:true});
@@ -12107,7 +12230,11 @@ function mpClientData(raw){
     var d=typeof raw==='string'? JSON.parse(raw): raw;
     if(d.t==='full'){ mpMsg('这张桌坐满了（最多 4 人）。'); return; }
     if(d.t==='bye'){ if(MP.started) mpToast('房主关闭了房间'); mpMsg('房主解散了房间。'); mpShutdown(); return; }
-    if(d.t==='welcome'){ MP.mySlot=d.slot; if(d.started){ mpBegin(); } }   // 游戏中途入席：连上就直接进
+    if(d.t==='welcome'){
+      MP.mySlot=d.slot;
+      try{ $('mphome').style.display='none'; $('mpjoin').style.display=''; $('mpright').style.display=''; }catch(e){}
+      if(d.started){ mpBegin(); }
+    }   // 游戏中途入席：连上就直接进
     else if(d.t==='lobby'){
       MP.players=d.ps||[];
       mpRenderList('mpList2');
@@ -12333,12 +12460,12 @@ function mpDeliverHit(slot){
   /* 房主侧：slot 是谁就送到谁头上；打的是自己（房主自拳）就直接摔倒 */
   try{
     if(slot === MP.mySlot){ mpSelfHit(); return; }
-    for(var i=0;i<MP.players.length;i++){
-      if(MP.players[i].slot === slot && MP.players[i].conn && MP.players[i].conn.open){
-        try{ MP.players[i].conn.send(JSON.stringify({t:'hityou'})); }catch(e){}
-        return;
+      for(var i=0;i<MP.players.length;i++){
+        if(MP.players[i].slot === slot && MP.players[i].conn && MP.players[i].conn.open){
+          mpSendTo(MP.players[i].conn, {t:'hityou'});
+          return;
+        }
       }
-    }
   }catch(e){}
 }
 function mpSelfHit(){
@@ -12399,7 +12526,9 @@ function mpFrame(dt){
     /* 发自己的位置（房主也发，客人只发给房主） */
     MP.posT-=dt;
     if(MP.posT<=0){
-      MP.posT=0.12;
+      /* 中继模式走公共 MQTT：把位置频率从 0.12s 放缓到 0.32s，别把公共服务器打爆 */
+      var relayMode = MP.mqtt && MP.mqtt.connected && !(MP.hostConn && MP.hostConn.open);
+      MP.posT = relayMode ? 0.32 : 0.12;
       var m={t:'p', slot:MP.mySlot, x:P.x, z:P.z, y:P.y, yaw:P.yaw, sc:curScene};
       if(MP.isHost){ mpSendAll({t:'P', ps:[m]}); }
       else mpSend(m);
@@ -12476,6 +12605,10 @@ function mpBegin(){
 function mpShutdown(){
   try{
     if(MP.peer){ try{MP.peer.destroy();}catch(e){} }
+    /* 中继通道一并清理：客机退房先在频道里喊一声，让房主立刻摘掉名单 */
+    if(MP.isHost !== true && MP.mqtt && MP.mqtt.connected){ try{ mpRelayPub('chixi/mp/'+MP.code+'/up', {t:'relaybye', from:MP.mqtt.from}); }catch(e){} }
+    if(MP.mqtt){ try{ MP.mqtt.client.end(true); }catch(e){} }
+    MP.mqtt=null; MP.mqttHostOn=false; MP.relayGuests={};
     MP.peer=null; MP.conns=[]; MP.hostConn=null; MP.started=false; MP.on=false;
     MP.players=[]; MP.slots=[]; MP.ghosts={};
     for(var k in MP.ghosts){}    // ghosts 已清
