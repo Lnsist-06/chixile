@@ -5898,7 +5898,7 @@ function updatePlayer(dt){
     crouchT = Math.max(crouchT, 0.30);
   }
 
-  if(canMove){
+  if(canMove && mpFallT < 0){   // 被同席玩家撂倒在地时爬不起来，动不了
     var mx = 0, mz = 0;
     if(keys['KeyW'] || keys['ArrowUp'] || padFwd) mz -= 1;
     if(keys['KeyS'] || keys['ArrowDown'] || padBack) mz += 1;
@@ -6013,6 +6013,14 @@ function updatePlayer(dt){
   camera.rotation.y = P.yaw + backYaw;
   camera.rotation.x = P.pitch - Math.sin(backYaw*0.5)*0.045 + breathR + (camKick || 0);
   camera.rotation.z = Math.sin(P.bob * 0.5) * 0.011 * P.bobAmp - Math.sin(backYaw)*0.030;
+
+  // 被同席玩家撂倒：整个视角跟着身体摔下去、侧着地躺一会儿，再撑起来
+  var mpv = mpFallView();
+  if(mpv){
+    camera.position.y += mpv.d;
+    camera.rotation.x += mpv.p;
+    camera.rotation.z += mpv.r;
+  }
 
   // 手部：姿势跟着手上拿的东西走，换东西时是插值过来的，不会瞬移
   if(hands.r){
@@ -9431,10 +9439,11 @@ function punchFindTarget(maxD, minDot){
   return best;
 }
 function tryPunch(){
-  if(mode !== 'play' || ACT || punchT > 0 || kickT > 0) return false;
+  if(mode !== 'play' || ACT || punchT > 0 || kickT > 0 || mpFallT >= 0) return false;
   // 现在不管面前有没有人，左键都会真的挥一拳 —— 打空就是打空
   punchT = 0.48;
   var n = punchFindTarget();
+  var mg = MP.started ? mpGhostTarget() : -1;   // 面前的同席玩家：近处有人就优先打到人
   noise(0.16, 0.024, 900, 'bandpass', 0.30);           // 挥拳的风声
   padRumble(70, 0.30, 0.18);
   // 挥拳动画：整条右臂从画面右下抡出去——先往后拉一点，再猛地捅到最前面，
@@ -9446,20 +9455,34 @@ function tryPunch(){
     }});
   }});
   setTimeout(function(){
-    if(n){ punchImpact(n); }
+    if(mg >= 0){                                            // 打中了同席玩家：闷响 + 把这一拳送过去
+      padRumble(140, 0.85, 0.45);
+      noise(0.14, 0.10, 300, 'lowpass', 0.80);
+      beep(72, 0.16, 'square', 0.040, {slide:0.5, wet:0.3});
+      shakeT = Math.max(shakeT, 0.22);
+      mpSendHit(mg);
+    }
+    else if(n){ punchImpact(n); }
     else { noise(0.10, 0.014, 1300, 'bandpass', 0.16); }   // 打空的风尾
   }, 130);
   return true;
 }
 /* 右键踢腿：抡一条腿踹出去，比拳头够得远一点 */
 function startKick(){
-  if(mode !== 'play' || ACT || kickT > 0 || punchT > 0) return;
+  if(mode !== 'play' || ACT || kickT > 0 || punchT > 0 || mpFallT >= 0) return;
   kickT = 0.62;
   var n = punchFindTarget(2.10, 0.42);
+  var mg = MP.started ? mpGhostTarget(2.10, 0.42) : -1;     // 踢腿也够得着同席玩家
   noise(0.18, 0.030, 700, 'bandpass', 0.32);           // 抬腿的风声
   padRumble(60, 0.35, 0.20);
   setTimeout(function(){
-    if(n){ padRumble(180, 1.0, 0.5); punchImpact(n); }
+    if(mg >= 0){
+      padRumble(180, 1.0, 0.5);
+      noise(0.14, 0.10, 300, 'lowpass', 0.80);
+      shakeT = Math.max(shakeT, 0.22);
+      mpSendHit(mg);
+    }
+    else if(n){ padRumble(180, 1.0, 0.5); punchImpact(n); }
     else { noise(0.10, 0.012, 1200, 'bandpass', 0.16); }
   }, 240);
 }
@@ -11741,6 +11764,7 @@ var MP = {
   ghosts:{},                                                      // slot -> {fig, tx,tz,ty,yaw}
   posT:0, started:false
 };
+var mpFallT = -1;   // 我被打倒的倒地计时（-1 = 没倒）；倒地期间锁移动、视角跟着摔下去，之后再爬起来
 /* 性别选择：默认女生，点了就换（只影响联机时别人看到你的皮肤） */
 (function(){
   function setG(g){
@@ -11871,6 +11895,13 @@ function mpHostData(conn, raw){
       for(var j=0;j<MP.conns.length;j++){ if(MP.conns[j]!==conn && MP.conns[j].open) MP.conns[j].send(s2); }
       mpApplyPos(d);
     }
+    else if(d.t==='hit' && MP.started){                        // 客机出拳打人 → 房主把这一拳送到目标头上
+      mpDeliverHit(d.slot|0);
+    }
+    else if(d.t==='fell' && MP.started){                       // 客机倒了 → 全桌广播 + 房主自己也看见他倒下
+      mpSendAll({t:'fell', slot:d.slot});
+      mpGhostFell(d);
+    }
   }catch(e){}
 }
 /* ---- 客机：加入房间 ---- */
@@ -11914,6 +11945,8 @@ function mpClientData(raw){
     else if(d.t==='start'){ mpBegin(); }
     else if(d.t==='step'){ mpSyncStep(d.idx); }
     else if(d.t==='P'){ for(var i=0;i<(d.ps||[]).length;i++) mpApplyPos(d.ps[i]); }
+    else if(d.t==='hityou'){ mpSelfHit(); }
+    else if(d.t==='fell'){ mpGhostFell(d); }
   }catch(e){}
 }
 /* ---- 剧情同步：客户端跳到房主那一步 ---- */
@@ -12100,11 +12133,88 @@ function mpMakeSkin(g){
     grp.add(tg);
   }
   if(g === 'f') addTorch(0.16, 0.80); else addTorch(0.225, 0.72);
+  /* 整体身高放大：修脖子时头往下坐了一截，整小人显矮——按比例整体拉回正常身高 */
+  grp.scale.setScalar(g === 'f' ? 1.17 : 1.13);
   return grp;
 }
 function mpGenderOf(slot){
   for(var i=0;i<MP.players.length;i++){ if(MP.players[i].slot===slot) return MP.players[i].g || 'f'; }
   return 'f';
+}
+/* ---- 同席斗殴：拳/踢能打到别的玩家 ----
+   打中 → 被打的人：自己视角摔倒（镜头砸向地面、锁移动），躺 1.2 秒再爬起来；
+   其他人的世界里，他的小人也会朝后仰倒再爬起。全程都是看得见的动画。 */
+function mpGhostTarget(maxD, minDot){
+  /* 找面前最近的同席玩家（返回 slot，没找到返回 -1）。已经倒地的人不能再挨打。 */
+  var fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
+  var best = -1, bd = maxD || 1.85;
+  var dvMin = (minDot !== undefined) ? minDot : 0.55;
+  for(var k in MP.ghosts){
+    var g = MP.ghosts[k];
+    if(!g || g.fallT >= 0) continue;
+    if(g.fig && !g.fig.visible) continue;
+    var dx = g.x - P.x, dz = g.z - P.z;
+    var d = Math.hypot(dx, dz);
+    if(d > bd || d < 0.35) continue;
+    var dv = (dx*fx + dz*fz)/(d || 1);
+    if(dv < dvMin) continue;
+    bd = d; best = Number(k);
+  }
+  return best;
+}
+function mpSendHit(slot){
+  /* 把这一拳递到被打的人头上：房主直接送达；客人托房主转交 */
+  try{
+    if(!MP.started) return;
+    if(MP.isHost) mpDeliverHit(slot);
+    else mpSend({t:'hit', slot:slot});
+  }catch(e){}
+}
+function mpDeliverHit(slot){
+  /* 房主侧：slot 是谁就送到谁头上；打的是自己（房主自拳）就直接摔倒 */
+  try{
+    if(slot === MP.mySlot){ mpSelfHit(); return; }
+    for(var i=0;i<MP.players.length;i++){
+      if(MP.players[i].slot === slot && MP.players[i].conn && MP.players[i].conn.open){
+        try{ MP.players[i].conn.send(JSON.stringify({t:'hityou'})); }catch(e){}
+        return;
+      }
+    }
+  }catch(e){}
+}
+function mpSelfHit(){
+  /* 我被打倒了：视角摔下去 → 躺一会儿 → 爬起来；同时广播给全桌，让别人看见我倒下 */
+  try{
+    if(mpFallT >= 0) return;
+    mpFallT = 0;
+    noise(0.14, 0.11, 260, 'lowpass', 0.85);
+    beep(72, 0.16, 'square', 0.045, {slide:0.5, wet:0.3});
+    shakeT = Math.max(shakeT, 0.35);
+    setTimeout(function(){                                  // 半秒后身体砸地的闷响
+      noise(0.5, 0.045, 400, 'lowpass', 0.6);
+      beep(50, 0.5, 'sine', 0.035, {slide:0.6, wet:0.4, tone:200});
+    }, 400);
+    var m = {t:'fell', slot:MP.mySlot};
+    if(MP.isHost) mpSendAll(m); else mpSend(m);
+  }catch(e){}
+}
+function mpGhostFell(d){
+  /* 别人被撂倒了：他那边的倒地动画由 mpFrame 按 fallT 播 */
+  try{
+    var g = MP.ghosts[d.slot];
+    if(g){ g.fallT = 0; }
+  }catch(e){}
+}
+/* 我被打倒时的镜头：一个趔趄 → 砸向地面（高度掉 1.3m、侧倾）→ 躺着喘 → 撑起来 */
+function mpFallView(){
+  if(mpFallT < 0) return null;
+  var t = mpFallT, drop = 0, pitch = 0, roll = 0;
+  if(t < 0.35){ var e = t/0.35; roll = 0.30*e; drop = -0.20*e; pitch = -0.10*e; }
+  else if(t < 0.80){ var e2 = (t-0.35)/0.45, s = e2*e2*(3-2*e2); roll = 0.30 + 0.95*s; drop = -0.20 - 1.10*s; pitch = -0.10 - 0.06*s; }
+  else if(t < 1.95){ roll = 1.25 + Math.sin(t*5.5)*0.015; drop = -1.30; pitch = -0.16; }
+  else if(t < 2.80){ var e3 = (t-1.95)/0.85, s2 = e3*e3*(3-2*e3); roll = 1.25*(1-s2); drop = -1.30*(1-s2); pitch = -0.16*(1-s2); }
+  else { mpFallT = -1; return null; }
+  return { d:drop, p:pitch, r:roll };
 }
 /* ---- 幽灵人影：同席的人在你世界里长这样 ---- */
 function mpApplyPos(d){
@@ -12114,8 +12224,9 @@ function mpApplyPos(d){
     if(!g){
       var fig=mpMakeSkin(mpGenderOf(d.slot));
       fig.userData.mpg=1;
+      fig.rotation.order='YXZ';          // 先朝向再前后倾：被打倒时能顺着脸的方向仰过去
       root.add(fig);
-      g=MP.ghosts[d.slot]={fig:fig, x:d.x, z:d.z, y:d.y, yaw:d.yaw||0};
+      g=MP.ghosts[d.slot]={fig:fig, x:d.x, z:d.z, y:d.y, yaw:d.yaw||0, fallT:-1};
     }
     g.tx=d.x; g.tz=d.z; g.ty=d.y; g.tyaw=d.yaw||0;
     g.seen=animT;
@@ -12124,6 +12235,7 @@ function mpApplyPos(d){
 function mpFrame(dt){
   try{
     if(!MP.started) return;
+    if(mpFallT >= 0) mpFallT += dt;   // 我自己的倒地计时
     /* 发自己的位置（房主也发，客人只发给房主） */
     MP.posT-=dt;
     if(MP.posT<=0){
@@ -12140,12 +12252,23 @@ function mpFrame(dt){
           try{ root.remove(g.fig); }catch(e){}
           g.fig=mpMakeSkin(mpGenderOf(Number(k)));
           g.fig.userData.mpg=1;
+          g.fig.rotation.order='YXZ';
           root.add(g.fig);
         }
         var f=Math.min(1, dt*7);
         g.x+=(g.tx-g.x)*f; g.z+=(g.tz-g.z)*f; g.yaw+=(((g.tyaw-g.yaw+Math.PI*3)%(Math.PI*2))-Math.PI)*f;
         g.fig.position.set(g.x, g.y, g.z);
         g.fig.rotation.y=g.yaw;
+        /* 被打倒的同席：0~0.45s 朝后仰倒（脚为轴转 83°），躺到 2.0s，2.0~2.8s 爬起来 */
+        if(g.fallT >= 0){
+          g.fallT += dt;
+          var frx;
+          if(g.fallT < 0.45){ var fe=g.fallT/0.45; frx = 1.45*(1-(1-fe)*(1-fe)); }        // easeOut：先快后慢地砸下去
+          else if(g.fallT < 2.0){ frx = 1.45; }
+          else if(g.fallT < 2.8){ var fe2=(g.fallT-2.0)/0.8; frx = 1.45*(1-fe2*fe2); }    // 撑地爬起来
+          else { frx = 0; g.fallT = -1; }
+          g.fig.rotation.x = frx;
+        } else if(g.fig.rotation.x){ g.fig.rotation.x = 0; }
         g.fig.visible=(animT-g.seen)<1.5;
       }
     }
