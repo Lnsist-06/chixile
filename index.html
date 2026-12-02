@@ -669,7 +669,7 @@ body.rot90{
 <div id="mpPanel"><div id="mpbox">
   <h3>多 人 联 机 <span style="font-size:10px;color:#6d6253;letter-spacing:.1em">r5 · WiFi/流量均可</span></h3>
   <div id="mphome">
-    <div id="mpsub">同一 WiFi / 外网都能联。最多 4 人一桌，房主开局。<br>直连打洞失败会自动切云端中继，跨网（WiFi↔流量）也通。</div>
+    <div id="mpsub">同一 WiFi / 外网都能联。最多 8 人一桌，房主开局。<br>直连打洞失败会自动切云端中继，跨网（WiFi↔流量）也通。</div>
     <div class="mpg"><span>你 的 名 字</span>
       <input id="mpName" maxlength="6" placeholder="最多 6 个字">
     </div>
@@ -11858,7 +11858,7 @@ window.addEventListener('wheel', function(e){
 }, {passive:true});
 
 /* ============ 多人联机（局域网同桌） ============
-   房主创建房间 → 生成四位房号 → 同一网里的人输入房号加入（最多 4 人）→ 房主点开始 → 一起进游戏。
+   房主创建房间 → 生成四位房号 → 同一网里的人输入房号加入（最多 8 人）→ 房主点开始 → 一起进游戏。
    剧情各自独立过：谁推到哪一步就是哪一步，不看房主。同章节的玩家互相能看见（皮肤小人），不同章节的互相隐形。
    联机层全部包在 try/catch 里：CDN 加载失败 / 断网 / 房主掉线，都只是回到单机，绝不影响单机模式。 */
 var MP = {
@@ -12017,7 +12017,7 @@ function mpRelayHostStart(){
           var exists=false;
           for(var i=0;i<MP.players.length;i++){ if(MP.players[i].conn && MP.players[i].conn.from===from){ exists=true; break; } }
           if(exists) return;
-          if(MP.players.length>=4){ mpRelayPub('chixi/mp/'+MP.code+'/down', {t:'full', to:from}); return; }
+          if(MP.players.length>=8){ mpRelayPub('chixi/mp/'+MP.code+'/down', {t:'full', to:from}); return; }
           var slot=MP.slots.length? Math.max.apply(null,MP.slots)+1 : 1;
           MP.slots.push(slot);
           var nm=mpSafeName(d.name)||'宾客';
@@ -12058,7 +12058,7 @@ function mpRenderList(listId){
     var p=MP.players[i];
     h+='<div class="mppl on"><span class="dot"></span>'+(p.name||'宾客')+(p.g==='m'?' ♂':' ♀')+(p.slot===0?'<span class="tag">房主</span>':'')+'</div>';
   }
-  for(var k=MP.players.length;k<4;k++){
+  for(var k=MP.players.length;k<8;k++){
     h+='<div class="mppl"><span class="dot"></span>空 位</div>';
   }
   el.innerHTML=h;
@@ -12083,7 +12083,7 @@ function mpChip(){
   try{
     var el=$('mpChip');
     if(!MP.started){ el.classList.remove('on'); return; }
-    el.textContent='房号 '+MP.code+' · 同席 '+MP.players.length+'/4';
+    el.textContent='房号 '+MP.code+' · 同席 '+MP.players.length+'/8';
     el.classList.add('on');
   }catch(e){}
 }
@@ -12119,7 +12119,7 @@ function mpCreate(){
     });
     peer.on('connection', function(conn){
       conn.on('open', function(){
-        if(MP.players.length>=4){ try{conn.send(JSON.stringify({t:'full'}));}catch(e){} setTimeout(function(){conn.close();},300); return; }
+        if(MP.players.length>=8){ try{conn.send(JSON.stringify({t:'full'}));}catch(e){} setTimeout(function(){conn.close();},300); return; }
         var slot=MP.slots.length? Math.max.apply(null,MP.slots)+1 : 1;
         MP.slots.push(slot);
         MP.players.push({name:'宾客', slot:slot, conn:conn});
@@ -12232,7 +12232,7 @@ function mpJoin(code){
 function mpClientData(raw){
   try{
     var d=typeof raw==='string'? JSON.parse(raw): raw;
-    if(d.t==='full'){ mpMsg('这张桌坐满了（最多 4 人）。'); return; }
+    if(d.t==='full'){ mpMsg('这张桌坐满了（最多 8 人）。'); return; }
     if(d.t==='bye'){ if(MP.started) mpToast('房主关闭了房间'); mpMsg('房主解散了房间。'); mpShutdown(); return; }
     if(d.t==='welcome'){
       MP.mySlot=d.slot;
@@ -12242,7 +12242,7 @@ function mpClientData(raw){
     else if(d.t==='lobby'){
       MP.players=d.ps||[];
       mpRenderList('mpList2');
-      if(!MP.started) mpMsg('已入席 · 同席 '+MP.players.length+'/4，等房主开始。');
+      if(!MP.started) mpMsg('已入席 · 同席 '+MP.players.length+'/8，等房主开始。');
     }
     else if(d.t==='start'){ mpBegin(); }
     else if(d.t==='P'){ for(var i=0;i<(d.ps||[]).length;i++) mpApplyPos(d.ps[i]); }
@@ -12633,7 +12633,7 @@ $('btnMP').addEventListener('click', function(){
 /* 游戏内（暂停菜单）的联机入口：没在房间里就开面板建/加；已在房间就报个状态 */
 $('btnMpGame').addEventListener('click', function(){
   ac(); uiClick();
-  if(MP.started){ mpToast('已在房间 '+MP.code+' · 同席 '+MP.players.length+'/4'); return; }
+  if(MP.started){ mpToast('已在房间 '+MP.code+' · 同席 '+MP.players.length+'/8'); return; }
   try{ if(mode==='pause') closeMenu(); }catch(e2){}
   $('mpPanel').classList.add('on');
   $('mphome').style.display=''; $('mphost').style.display='none';
