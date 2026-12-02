@@ -775,8 +775,11 @@ function applyRot(){
 
 /* ============ 渲染基础 ============ */
 var cv = $('cv');
+/* 像素比起始上限：平板屏幕大（M2 iPad 实际渲染像素是 5 百万+），起始压到 1.5，
+   不够自适应分辨率还会自己往下降。手机屏幕小，保住 2.0 的细腻度 */
+var PR_BASE = IS_TABLET ? 1.5 : 2;
 var renderer = new T.WebGLRenderer({ canvas:cv, antialias:true, powerPreference:'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, PR_BASE));
 applyRot();
 renderer.setSize(vw(), vh());
 if(T.SRGBColorSpace) renderer.outputColorSpace = T.SRGBColorSpace;
@@ -788,6 +791,9 @@ if(T.ACESFilmicToneMapping){
 /* 真实阴影：手电那盏聚光灯给所有东西投影子（设置里可以关，卡的话一关就回来） */
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFSoftShadowMap;
+/* 阴影图不再每帧都重画：家具是死的，人挪得又慢，隔一帧更新一次根本看不出来，
+   但省下的是每帧把整个场景再画一遍的开销 —— M2 平板上这一项就是十几帧 */
+renderer.shadowMap.autoUpdate = false;
 
 var scene = new T.Scene();
 scene.background = new T.Color(0x07070a);
@@ -3010,6 +3016,10 @@ function buildHall(){
   var TURN = TOP + 0.05;               // 玻璃转盘上沿
   var DY = TURN + 0.008;               // 盘碗落下的高度
   voxRoundTable(0, 0, RT);   // 整张桌子：底座/中柱/柱头/桌面/桌布垂边/台面白布，全小方块拼（约 420 块）
+  /* 主桌是实的：以前整张桌子没有碰撞，人能从桌布里直接走过去。
+     十字两块拼个近圆（半宽 1.5），椅子外圈留出 1 米多的通道，绕桌走得开 */
+  colliders.push({ x0:-1.50, x1:1.50, z0:-1.05, z1:1.05, y0:0, y1:0.82 });
+  colliders.push({ x0:-1.05, x1:1.05, z0:-1.50, z1:1.50, y0:0, y1:0.82 });
   cyl(1.50, 1.50, 0.05, 0, TURN-0.025, 0, mat(0x8a2424), false, 48);    // 玻璃转盘
   cyl(1.52, 1.52, 0.016, 0, TOP+0.008, 0, mat(0x3a1414), false, 48);    // 转盘底托
 
@@ -4224,14 +4234,15 @@ function buildCorridor(){
     }
     box(0.02,0.014,0.02, -6.35,1.535,-7.8, mat(0xffb050), false);   // 香头那点火
 
-    // 桌角压着一本蓝布面的册子
+    // 桌脚底下压着一本蓝布面的册子：半截露在外面，被桌脚踩着一角
     (function(){
-      box(0.36,0.05,0.28, -6.05,0.835,-7.55, mat(0x243044), false);   // 蓝布封面
-      box(0.33,0.052,0.25, -6.05,0.842,-7.55, mat(0xd8d0bc), false);  // 露出的纸边
-      box(0.36,0.05,0.28, -6.05,0.845,-7.55, mat(0x243044), false);   // 又一层封面
-      box(0.06,0.012,0.10, -5.88,0.855,-7.55, mat(0x8a8070), false);  // 磨白的边角
-      insp(-6.05, 1.0, -7.55, 1.8, '桌角的册子',
-           ['蓝布面，边角磨白了。', '压得很平，像被人经常用手按着翻。']);
+      var bx = -5.98, bz = -7.52;
+      box(0.36,0.05,0.28, bx,0.028,bz, mat(0x243044), false);   // 蓝布封面
+      box(0.33,0.052,0.25, bx,0.034,bz, mat(0xd8d0bc), false);  // 露出的纸边
+      box(0.36,0.05,0.28, bx,0.038,bz, mat(0x243044), false);   // 又一层封面
+      box(0.06,0.012,0.10, bx+0.14,0.048,bz, mat(0x8a8070), false);  // 磨白的边角（露在外面的那截）
+      insp(-5.90, 0.4, -7.50, 1.6, '桌脚底下的册子',
+           ['蓝布面，半截压在桌脚底下。', '压得很实，像是有意踩着的——不压着，它会自己合上。']);
     })();
 
     // 她坐的椅子：背对着门，面朝墙
@@ -6542,6 +6553,23 @@ function fireOne(name){
     }
     beep(300, 0.14, 'sine', 0.020, {wet:0.65});
     beep(452, 0.12, 'sine', 0.014, {delay:85, wet:0.6});
+  } else if(name === 'bro_wait'){
+    // 进长廊：弟弟不在这儿。他在哪儿、跟谁在一起，没人知道
+    if(npcs.bro) npcs.bro.visible = false;
+    broFollow = false;
+    broWithMe = false;
+  } else if(name === 'bro_outside'){
+    // 她说「你弟弟在外面」：他就在长廊门洞边上原来的位置，站得规规矩矩
+    if(npcs.bro){
+      var bo = npcs.bro;
+      bo.visible = true;
+      bo.position.set(0.85, groundFn(0.85, -7.5), -7.5);
+      bo.rotation.y = 0.25;                 // 脸朝着房门这边
+      bo.userData.baseR = bo.rotation.y;
+      broFollow = false;                    // 他不跟了，就站在那儿等
+      broWithMe = false;
+    }
+    beep(240, 0.10, 'sine', 0.014, {wet:0.5, tone:900});
   } else if(name === 'serve_me'){
     /* 旁边那个端碗的人伸过筷子，往我碗里夹菜。
        以前这里只有几粒米凭空飞过来——人根本没动。 */
@@ -7834,10 +7862,14 @@ var STORY = [
   { sc:'kitchen', spawn:[-3.0,0,0.9,0], on:'stack_off',
     lines:[
       ['','我把木板盖回去，压上那口腌菜缸。'],
-      ['','老太接过酒坛，掂了掂。'],
-      ['','她冲我点了点头。'],
-      ['','然后她指了指我，又指了指大厅的方向。'],
-      ['','意思是：东西送到了，我该回去了。'],
+      ['','我抱着坛子走过去，老太看了一眼。'],
+      ['','她没接。'],
+      ['','她冲我摆了摆手，嘴里含混地挤出几个字。'],
+      ['老太','主桌的酒，开席自己会满。'],
+      ['老太','这一坛……给里屋那位送去。'],
+      ['我','里屋是哪间？'],
+      ['','她拿勺子往北边指了指。'],
+      ['','长廊走到头，那扇开了缝的门。'],
       ['','我往外走的时候回头看了一眼。'],
       ['','她还站在锅边。'],
       ['','可搅锅的手，停了。']
@@ -7864,7 +7896,7 @@ var STORY = [
       ['','笑声很整齐，像是排练过。']
     ]},
 
-  { sc:'corridor', spawn:[0,0,-0.5,0], goal:[0,1.2,-3.6,'往前走'],
+  { sc:'corridor', spawn:[0,0,-0.5,0], goal:[0,1.2,-3.6,'往前走'], on:'bro_wait',
     lines:[
       ['','我出来了。'],
       ['','走廊很长，灯一盏亮一盏灭。'],
@@ -7937,10 +7969,24 @@ var STORY = [
       ['','她面前那张纸上，写的是我的名字。']
     ]},
 
-  { goal:[-6.05,1.0,-5.3,'桌角还压着一本册子'], act:'look_album', actLabel:'翻开桌上那本册子',
+  /* 老太让送的那坛酒：给里屋这位送去。坛子从怀里抱出来，她两只手接走 */
+  { goal:[-5.42,1.2,-7.55,'把酒坛给她送去'], act:'give_jar', actLabel:'把那坛酒递给她', auto:true,
     lines:[
-      ['','我往门口退的时候，瞥见桌角压着一本册子。'],
-      ['','蓝布面，边角都磨白了。'],
+      ['','我想起怀里还抱着的那坛酒。'],
+      ['','我把坛子从怀里抱出来，往桌上放。'],
+      ['','坛口的红纸褪成了粉白色，那个「酒」字还在。'],
+      ['她','放那儿吧。'],
+      ['','她放下笔，两只手把坛子抱了过去。'],
+      ['','抱得很紧，像怀里抱着什么活的东西。'],
+      ['我','……你怎么知道有这坛酒？'],
+      ['她','这坛酒认得我。','heartbeat']
+    ]},
+
+  { goal:[-5.50,1.0,-7.50,'桌脚底下压着一本册子'], act:'look_album', actLabel:'把册子从桌脚底下抽出来',
+    lines:[
+      ['','我往门口退的时候，瞥见桌脚底下压着一本册子。'],
+      ['','蓝布面，半截露在外面，边角都磨白了。'],
+      ['','我蹲下去，把它从桌脚底下抽出来。'],
       ['','我翻开第一页。'],
       ['','全是照片。'],
       ['','每一张，都是同一张席面。'],
@@ -7955,9 +8001,9 @@ var STORY = [
       ['','她一把把册子从我手里抽走。'],
       ['写名字的人','看完就走。'],
       ['写名字的人','看多了，人就住进照片里了。'],
-      ['','她把册子塞回桌角，用手压住。'],
+      ['','她弯腰把册子塞回桌脚底下，用脚跟压住。'],
       ['写名字的人','去吧。'],
-      ['写名字的人','你弟弟在外面，等你等急了。'],
+      ['写名字的人','你弟弟在外面，等你等急了。','bro_outside'],
       ['','……我从头到尾，没跟她提过我有个弟弟。','heartbeat']
     ]},
 
@@ -8577,9 +8623,9 @@ function goStep(){
   while(!stepSc && ssi > 0){ ssi--; stepSc = STORY[ssi].sc; }
 
   if(stepSc && stepSc !== curScene){
-    /* 换场景了：手里剧情性的临时道具（糖、酒坛）清掉，别抱着一坛酒走完全场 */
-    if(heldCandy){ camera.remove(heldCandy); heldCandy = null; }
-    if(heldJar){ camera.remove(heldJar); heldJar = null; }
+    /* 换场景了：手里剧情性的临时道具（糖）清掉。
+       酒坛不清 —— 老太让送去里屋，得从地窖一路抱进长廊那个房间，到 give_jar 才脱手 */
+    if(heldCandy){ if(hands.r) hands.r.remove(heldCandy); heldCandy = null; }
     lookTarget = null; camTurn = null;
     corridorFx = 0;          // 换场景后路人恢复巡逻
     BUILD[stepSc]();
@@ -10094,20 +10140,48 @@ ACTS.look_well = {
   done:function(){ P.camDrop = 0; camKick = 0; }
 };
 
-/* 写名字的房间里：翻桌上那本相册——一本真的册子举到面前，翻页时纸页从右边倒向左边 */
+/* 长廊房间里：把那坛酒递给她——坛子从怀里送出去，她两只手抱走，从此不在手上 */
+ACTS.give_jar = {
+  name:'把那坛酒递给她',
+  tip:'把酒坛递过去',
+  kind:'key', dur:2.2, tail:700,
+  begin:function(a){ a.st = { out:0 }; },
+  tick:function(a){
+    var p = a.p;
+    var reach = clamp(p/0.34, 0, 1);
+    var back  = clamp((p-0.72)/0.28, 0, 1);
+    HAND_FX.z  = -0.30*reach + 0.08*back;
+    HAND_FX.y  = -0.02*reach + 0.06*back;
+    HAND_FX.rx = -0.22*reach + 0.30*back;
+    if(p > 0.52 && !a.st.out){
+      a.st.out = 1;
+      if(heldJar){ if(hands.r) hands.r.remove(heldJar); heldJar = null; }   // 坛子进了她怀里
+      noise(0.20, 0.020, 420, 'bandpass', 0.28);                            // 陶坛磕在桌面上
+      beep(120, 0.30, 'sine', 0.010, {slide:0.8, wet:0.3, tone:260});
+    }
+  },
+  done:function(){
+    noise(0.08, 0.012, 800, 'bandpass', 0.15);        // 她抱紧坛子的那一下布料摩擦
+  }
+};
+
+/* 写名字的房间里：抽桌脚底下那本册子——先蹲下去抽，再把册子举到正前方翻给你看，
+   翻页时纸页真的从右边立起来倒向左边 */
 var albumBook = null;
 ACTS.look_album = {
-  name:'翻开桌上那本册子',
-  tip:'把册子翻开',
-  kind:'key', dur:2.4, tail:600,
+  name:'翻桌脚底下那本册子',
+  tip:'把册子抽出来翻开',
+  kind:'key', dur:2.6, tail:600,
   begin:function(a){
     a.st = { pg:0 };
     setHeldItem('');
+    sitEye = 1.05;                                      // 蹲下去够桌脚
     if(albumBook){ camera.remove(albumBook); albumBook = null; }
     // 摊开的册子：深色封皮 + 左右两页 + 中缝，右页上几行手写的黑字
     albumBook = new T.Group();
-    albumBook.position.set(0.0, -0.255, -0.50);
-    albumBook.rotation.set(-0.52, 0, 0);
+    albumBook.position.set(0.0, -0.105, -0.40);         // 正对屏幕、举在眼前
+    albumBook.rotation.set(-0.30, 0, 0);                // 上沿稍稍后仰，像双手捧着看
+    albumBook.scale.set(1.35, 1.35, 1.35);              // 够大，看得清每一页
     var cov = mat(0x241c18), pgm = mat(0xd8d2c0), pgm2 = mat(0xcfc8b4), ink = mat(0x3a342c);
     part(albumBook, 0.34, 0.014, 0.24, 0, 0, 0, cov);                  // 封皮
     part(albumBook, 0.155, 0.008, 0.215, -0.086, 0.012, -0.004, pgm);  // 左页
@@ -10127,14 +10201,18 @@ ACTS.look_album = {
     flip.add(fpg);
     albumBook.add(flip);
     albumBook.userData.flip = flip;
+    albumBook.visible = false;                          // 先蹲下去抽，抽出来那一刻才举到面前
     camera.add(albumBook);
   },
   tick:function(a){
     var p = a.p;
+    if(albumBook) albumBook.visible = p > 0.30;         // 抽出来了：册子举到正前方
+    var raise = clamp((p-0.30)/0.14, 0, 1);
+    if(albumBook) albumBook.position.y = -0.105 - 0.10*(1-raise);
     HAND_FX.z  = -0.24*Math.min(1, p*2);
     HAND_FX.y  = -0.04;
     HAND_FX.rx = -0.35*Math.min(1, p*2) + 0.10*Math.sin(p*15)*clamp(p-0.2, 0, 1);
-    var pg = Math.floor(p*5);
+    var pg = Math.floor(clamp((p-0.40)/0.58, 0, 1)*5);
     if(pg > a.st.pg){
       a.st.pg = pg;
       noise(0.09, 0.016, 2400, 'bandpass', 0.16);    // 翻页
@@ -10146,6 +10224,7 @@ ACTS.look_album = {
     }
   },
   done:function(){
+    sitEye = null;
     if(albumBook){ camera.remove(albumBook); albumBook = null; }
   }
 };
@@ -10539,22 +10618,24 @@ ACTS.pour_wine = {
   }
 };
 
-/* 掀桌布看桌底下：蹲下去掀开一条缝——底下的鞋尖全都朝里 */
+/* 掀桌布看桌底下：蹲下去掀开一条缝——底下的鞋尖全都朝里。
+   高度走 sitEye（坐下动作同款通道）：以前只用 camDrop，玩家先按 C 蹲了的话，
+   蹲行计时一到眼睛就弹回站高 1.62，camDrop 只补得回来一部分 —— 人「越蹲越高」 */
 ACTS.lift_cloth = {
   name:'看看桌底下',
   tip:'蹲下去，掀开桌布看一眼',
   kind:'key', dur:2.90, tail:800,
   begin:function(a){
-    crouchOn = false;
+    crouchOn = false; crouchT = 0;
+    sitEye = 0.92;                       // 直接把眼睛压到 0.92 米，弹簧平滑跟下来
     a.st = { grab:0, seen:0 };
   },
   tick:function(a){
     var p = a.p;
-    var duck = clamp(p/0.22, 0, 1);
     var lift = clamp((p-0.30)/0.20, 0, 1);
     var drop = clamp((p-0.80)/0.20, 0, 1);
-    P.camDrop = 0.58*duck*(1-drop);
-    camKick = -0.42*duck*(1-drop) + 0.10*lift*(1-drop);
+    P.camDrop = 0.16*Math.sin(clamp(p/0.30, 0, 1)*Math.PI)*(1-drop);  // 凑近桌沿时再往前探一点
+    camKick = -0.42*clamp(p/0.30, 0, 1)*(1-drop) + 0.10*lift*(1-drop);  // 头低下去，往桌底下看
     HAND_FX.y  = 0.16*lift*(1-drop);
     HAND_FX.z  = -0.26*lift*(1-drop);
     HAND_FX.rx = -0.35*lift*(1-drop);
@@ -10566,7 +10647,7 @@ ACTS.lift_cloth = {
     }
   },
   done:function(){
-    P.camDrop = 0; camKick = 0;
+    sitEye = null; P.camDrop = 0; camKick = 0;            // 松手，眼睛交还给蹲行逻辑
     noise(0.12, 0.016, 500, 'bandpass', 0.22);            // 桌布落回去
   }
 };
@@ -10912,6 +10993,7 @@ function endPointer(e){
     if(tapped){
       if(mode === 'talk') nextLine();
       else if(mode === 'play' && goalReached) interact();
+      else if(mode === 'play' && inspNear) interact();   // 轻点查看物件（小卖部、站牌这些）：以前只有电脑能点
     }
     return;
   }
@@ -11657,8 +11739,8 @@ if(window.visualViewport) window.visualViewport.addEventListener('resize', rotRe
 var lastT = performance.now();
 var animT = 0;
 /* 自适应分辨率：卡顿了就把像素比一档一档降下来，只降不升，免得来回抖 */
-var prCap = Math.min(window.devicePixelRatio||1, 2);
-var perfAcc = 0, perfN = 0;
+var prCap = Math.min(window.devicePixelRatio||1, PR_BASE);
+var perfAcc = 0, perfN = 0, shadowTick = 0;
 function perfWatch(dt){
   perfAcc += dt; perfN++;
   if(perfN < 90) return;
@@ -12326,6 +12408,8 @@ function stepLoop(now){
     }
   }
 
+  shadowTick++;
+  if(shadowTick % 2 === 0) renderer.shadowMap.needsUpdate = true;   // 隔帧更新阴影图
   perfWatch(dt);
   renderer.render(scene, camera);
 }
