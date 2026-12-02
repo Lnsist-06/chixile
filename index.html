@@ -915,10 +915,11 @@ function clearScene(){
   paperMan = null; paperHouse = null; shopLantern = null;
   STEAM = [];
   dust = null;
-  blackoutT = 0; shadowT = 0; peeperT = 0; peeperSeen = 0;
+  blackoutT = 0; shadowT = 0; peeperT = 0; peeperSeen = 0; watcherT = 0; watcherSeen = 0;
   if(hands.torch) hands.torch.intensity = TORCH_BASE;   // 换场景时把手电拉回原亮度
   if(shadowFig){ shadowFig = null; }
   if(peeper){ peeper = null; }
+  if(watcher){ watcher = null; }
   hauntT = 9 + Math.random()*7;
 }
 function box(w,h,d,x,y,z,m,col){
@@ -5853,7 +5854,14 @@ function aBus(){
     var comp = a.createDynamicsCompressor();
     comp.threshold.value = -15; comp.knee.value = 22; comp.ratio.value = 3.4;
     comp.attack.value = 0.005; comp.release.value = 0.25;
-    master.connect(comp); comp.connect(a.destination);
+    /* 响度补偿：整条混音（音效/音乐/环境音）原来压得极低——环境音增益只有
+       0.01~0.05 量级，设备音量开满也听不清。压缩后统一抬升约 +10dB，
+       最后再过一道限制器，抬起来的尖峰不会爆音。 */
+    var boost = a.createGain(); boost.gain.value = 3.0;
+    var limiter = a.createDynamicsCompressor();
+    limiter.threshold.value = -3; limiter.knee.value = 3; limiter.ratio.value = 14;
+    limiter.attack.value = 0.002; limiter.release.value = 0.12;
+    master.connect(comp); comp.connect(boost); boost.connect(limiter); limiter.connect(a.destination);
 
     var conv = a.createConvolver(); conv.buffer = makeIR(a, 1.05, 2.6);
     var wet = a.createGain(); wet.gain.value = 0.34;
@@ -11657,6 +11665,7 @@ var hauntT = 10 + Math.random()*8;
 var blackoutT = 0;
 var shadowFig = null, shadowT = 0, shadowDir = 1;
 var peeper = null, peeperT = 0, peeperSeen = 0;
+var watcher = null, watcherT = 0, watcherSeen = 0;   // 远处站定的那个「人」
 
 function wakeBlackout(dur){
   blackoutT = dur || (0.50 + Math.random()*0.85);
@@ -11688,7 +11697,7 @@ function mkShadow(h){
   var m = new T.MeshLambertMaterial({color:0x1b1714});
   var lg = new T.Mesh(BOX, m); lg.scale.set(0.27, h*0.36, 0.21); lg.position.y = h*0.18; g.add(lg);
   var bd = new T.Mesh(BOX, m); bd.scale.set(0.41, h*0.44, 0.23); bd.position.y = h*0.52; g.add(bd);
-  var hd = new T.Mesh(BOX, m); hd.scale.set(0.19, 0.23, 0.19); hd.position.y = h*0.845; g.add(hd);
+  var hd = new T.Mesh(BOX, m); hd.scale.set(0.19, 0.23, 0.19); hd.position.y = h*0.845; hd.name = 'head'; g.add(hd);
   var arm1 = new T.Mesh(BOX, m); arm1.scale.set(0.10, h*0.34, 0.12);
   arm1.position.set(-0.255, h*0.56, 0); g.add(arm1);
   var arm2 = new T.Mesh(BOX, m); arm2.scale.set(0.10, h*0.34, 0.12);
@@ -11719,6 +11728,29 @@ function spawnPeeper(){
   peeper.rotation.y = Math.atan2(P.x - px, P.z - pz);
   root.add(peeper);
   peeperT = 7.0; peeperSeen = 0;
+}
+/* 远处站定的那个「人」：比夜更黑，正对着你站，一动不动。
+   你盯着它，它就陪着你站；盯过两秒之后，它的头开始极慢地歪过去；
+   你的视线一离开它——它就没了，连脚步声都没有。
+   手电扫过去的那一下，脸上那两点灰白会像眼睛一样亮起来。 */
+function spawnWatcher(){
+  if(watcher) return;
+  var ang = P.yaw + (Math.random()-0.5)*0.9;             // 大致在你正前方偏一点
+  var dist = 6.5 + Math.random()*2.5;
+  var wx = P.x - Math.sin(ang)*dist, wz = P.z - Math.cos(ang)*dist;
+  var h = 1.70 + Math.random()*0.12;
+  watcher = mkShadow(h);
+  var em = new T.MeshLambertMaterial({color:0xb9b2a4, emissive:0x35302a});
+  var e1 = new T.Mesh(BOX, em); e1.scale.set(0.035, 0.045, 0.02);
+  e1.position.set(-0.048, h*0.865, 0.095); watcher.add(e1);
+  var e2 = new T.Mesh(BOX, em); e2.scale.set(0.035, 0.045, 0.02);
+  e2.position.set(0.048, h*0.865, 0.095); watcher.add(e2);
+  watcher.position.set(wx, groundFn(wx, wz) + 0.02, wz);
+  watcher.rotation.y = Math.atan2(P.x - wx, P.z - wz);
+  root.add(watcher);
+  watcherT = 11 + Math.random()*5;
+  watcherSeen = 0;
+  whisper();
 }
 /* 门缝里那只眼睛：不定时眨一下。lid 从上方压下来，压到底再弹回去。 */
 function updatePeepEye(dt){
@@ -11796,6 +11828,35 @@ function updateHaunt(dt){
     }
   }
 
+  /* 远处站定的那个：被盯着时纹丝不动，盯过两秒头开始慢慢歪；
+     视线一离开（或待够了时间）就凭空消失，只剩一声低语 */
+  if(watcher){
+    watcherT -= dt;
+    var wdx = watcher.position.x - P.x, wdz = watcher.position.z - P.z;
+    var wd = Math.hypot(wdx, wdz) || 0.001;
+    var wfx = -Math.sin(P.yaw), wfz = -Math.cos(P.yaw);
+    var wdot = (wdx*wfx + wdz*wfz)/wd;
+    var watching = wdot > 0.950 && wd < 12;
+    if(watching) watcherSeen += dt;
+    else watcherSeen = Math.max(0, watcherSeen - dt*2);
+    if(watcherSeen > 2.0 && watcher.userData.head){
+      watcher.userData.head.rotation.z = Math.min(0.24, watcher.userData.head.rotation.z + dt*0.09);
+    }
+    /* 偏要一直盯着看、攒到 4.5 秒：它不再等你移开视线——自己扑过来 */
+    if(watcherSeen > 4.5){
+      root.remove(watcher);
+      watcher = null;
+      showScare();
+    }
+    else if((!watching && watcherT < 8.5) || watcherT <= 0){
+      var wside = wdx > 0 ? 1 : -1;
+      root.remove(watcher);
+      watcher = null;
+      noise(0.35, 0.012, 700, 'bandpass', 0.55, wside*0.5);
+      whisper();
+    }
+  }
+
   if(mode !== 'play') return;
   hauntT -= dt;
   if(hauntT > 0) return;
@@ -11807,7 +11868,8 @@ function updateHaunt(dt){
   else if(r < 0.68) dragChair();
   else if(r < 0.82) spawnShadowPass();
   else if(r < 0.92) callName();
-  else              spawnPeeper();
+  else if(r < 0.96) spawnPeeper();
+  else              spawnWatcher();
 }
 
 /* ============ 氛围层：暗角呼吸 / 灯闪 / 心跳 / 低语 ============ */
