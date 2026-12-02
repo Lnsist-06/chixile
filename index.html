@@ -31,6 +31,12 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;color:#e6dfd2;
 #creepWisp{position:fixed;left:0;top:-14vh;width:34vw;height:132vh;pointer-events:none;z-index:4;opacity:0;
   background:radial-gradient(ellipse 46% 42% at 50% 44%,rgba(0,0,0,.55),rgba(0,0,0,.20) 50%,transparent 74%);
   filter:blur(8px);will-change:transform,opacity}
+/* 从屏幕底边爬上来的一只手：苍白的手指扒在画面下沿，停半息，又缩回去——
+   看不清是谁的。纯 DOM 叠层不进 three 场景，手机零开销；手也是方块拼的，呼应全游戏体素美术 */
+#handCrawl{position:fixed;left:50%;bottom:0;width:26vw;max-width:220px;height:32vh;pointer-events:none;z-index:4;opacity:0;
+  transform:translate(-50%,100%);will-change:transform,opacity;
+  filter:blur(1.2px) brightness(.72) contrast(1.15)}
+#handCrawl svg{display:block;width:100%;height:100%}
 #grain{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:.09;background-repeat:repeat;animation:gm .5s steps(3) infinite}
 @keyframes gm{0%{background-position:0 0}33%{background-position:-12px 7px}66%{background-position:9px -11px}100%{background-position:0 0}}
 /* 三层叠加：场景色调（压暗偏色）/ 老式扫描线 / 瞬间黑屏闪烁 */
@@ -379,6 +385,17 @@ body.rot90{
 <div id="tone"></div>
 <div id="vig"></div>
 <div id="creepWisp"></div>
+<div id="handCrawl" aria-hidden="true"><svg viewBox="0 0 140 160" preserveAspectRatio="xMidYMax meet">
+  <g fill="#b7ada0" opacity="0.92">
+    <rect x="44" y="52" width="13" height="46" rx="5"/>
+    <rect x="60" y="38" width="13" height="60" rx="5"/>
+    <rect x="76" y="46" width="13" height="52" rx="5"/>
+    <rect x="92" y="64" width="12" height="34" rx="5"/>
+    <rect x="22" y="78" width="13" height="36" rx="5" transform="rotate(-24 28 96)"/>
+    <rect x="38" y="92" width="70" height="52" rx="10"/>
+    <rect x="50" y="138" width="48" height="24" rx="6"/>
+  </g>
+</svg></div>
 <div id="grain"></div>
 <div id="scan"></div>
 <div id="fpsb">-- FPS</div>
@@ -6531,11 +6548,12 @@ function scheduleAmbTick(){
     // 常规点音 + 随机插入的"人体音"：同一场景每次听到的都不一样
     var roll = Math.random();
     if(n === 'hall'){
-      if(roll < 0.33) clink();
-      else if(roll < 0.52) chewing();
+      if(roll < 0.26) clink();
+      else if(roll < 0.42) bowlTap();
+      else if(roll < 0.56) chewing();
       else if(roll < 0.68) nailScrape();
-      else if(roll < 0.82) chairDrag();
-      else if(roll < 0.89) whisper();
+      else if(roll < 0.80) chairDrag();
+      else if(roll < 0.88) whisper();
       else if(roll < 0.95) breathBehind();
       else knock3();
     }
@@ -6562,9 +6580,10 @@ function scheduleAmbTick(){
     else if(n === 'kitchen'){
       /* 以前厨房/巷子漏在这张表外面：环境音从来不响，场景干得像哑巴。
          厨房 = 灶上还在咕嘟 + 有人在看不见的地方切菜 + 碗碟轻碰 + 水滴 */
-      if(roll < 0.20) clink();
-      else if(roll < 0.36) drip();
-      else if(roll < 0.50) chewing();
+      if(roll < 0.16) clink();
+      else if(roll < 0.30) bowlTap();
+      else if(roll < 0.42) drip();
+      else if(roll < 0.53) chewing();
       else if(roll < 0.62) nailScrape();
       else if(roll < 0.76){ var ks = Math.random() < 0.5 ? -1 : 1; knifeChop(ks); vegChop(ks); }
       else if(roll < 0.88) potBlip();
@@ -6583,10 +6602,11 @@ function scheduleAmbTick(){
     }
     else if(n === 'home'){
       /* 家 = 本该最安全的地方，但安静里总有不对劲：低语、爬行声、偶尔心跳 */
-      if(roll < 0.28) creep();
+      if(roll < 0.24) creep();
+      else if(roll < 0.36) bowlTap();
       else if(roll < 0.52) whisper();
-      else if(roll < 0.70) drip();
-      else if(roll < 0.82) nailScrape();
+      else if(roll < 0.68) drip();
+      else if(roll < 0.80) nailScrape();
       else if(roll < 0.90) childLaugh();
       else if(roll < 0.96) breathBehind();
       else knock3();
@@ -6863,6 +6883,36 @@ function dogWhine(){
   beep(f, 1.4, 'sawtooth', 0.008, {slide:0.45, wet:0.85, tone:900, pan:side*0.6});
   beep(f*1.5, 0.9, 'sine', 0.005, {slide:0.5, wet:0.8, tone:1400, pan:side*0.6, delay:350});
 }
+/* 筷子敲空碗：黑暗里有人不紧不慢地敲着碗沿，越敲越快——然后突然停了。
+   停下来的那段安静比敲碗声本身更让人发毛；35% 概率对面另一只碗轻轻应一声，
+   像是敲碗的东西在等一个回应 */
+function bowlTap(){
+  if(!cfg.sfx) return;
+  var s = Math.random() < 0.5 ? -1 : 1;
+  var n = 3 + (Math.random()*3|0);
+  var gap = 0.44 + Math.random()*0.10;
+  var t = 0;
+  for(var i=0; i<n; i++){
+    (function(dl, sd, f){
+      setTimeout(function(){
+        if(mode !== 'play' || !cfg.sfx) return;
+        beep(f, 0.10, 'triangle', 0.022, {slide:0.72, wet:0.6, tone:f*3.2, pan:sd});
+        noise(0.05, 0.010, 3200, 'bandpass', 0.4, sd*0.8);
+      }, dl*1000);
+    })(t, s*0.85, 860 + Math.random()*300);
+    t += gap;
+    gap *= 0.80 + Math.random()*0.08;   // 越敲越快，快到像要抓狂——然后没了
+  }
+  if(Math.random() < 0.35){
+    (function(dl, sd){
+      setTimeout(function(){
+        if(mode !== 'play' || !cfg.sfx) return;
+        beep(760 + Math.random()*260, 0.09, 'triangle', 0.013, {slide:0.7, wet:0.65, tone:2600, pan:sd});
+      }, dl*1000);
+    })(t + 0.8 + Math.random()*0.7, -s*0.9);
+  }
+}
+
 /* 巷子：一沓纸钱被风贴着地面刮过去，沙沙几声，方向说不准 */
 function paperFlutter(){
   if(!cfg.sfx) return;
@@ -12009,10 +12059,13 @@ function mpMqttConnect(){
           rej(new Error('relay-timeout'));
         }, 9000);
         cli.on('connect', function(){
-          if(done) return; done=true; clearTimeout(failTmr);
-          if(!MP.mqtt) MP.mqtt={from:cid};
-          MP.mqtt.client=cli; MP.mqtt.connected=true;
-          res(cli);
+          if(!done){ done=true; clearTimeout(failTmr);
+            if(!MP.mqtt) MP.mqtt={from:cid};
+            MP.mqtt.client=cli; res(cli); }
+          /* 断线自动重连（reconnectPeriod 到点）也会走到这里：connected 必须每次刷回 true。
+             以前 done 门闩把重连挡在门外，游戏中断网重连成功后 connected 永远是 false，
+             中继通道「假死」——房里的人不发消息也不收消息，人就那么凭空消失了 */
+          if(MP.mqtt && MP.mqtt.client===cli) MP.mqtt.connected=true;
         });
         cli.on('close', function(){ if(MP.mqtt && MP.mqtt.client===cli) MP.mqtt.connected=false; });
       }catch(e){ rej(e); }
@@ -12062,7 +12115,18 @@ function mpRelayHostStart(){
         mpHostData(vc, d);
       }catch(e){}
     });
-  }).catch(function(){ MP.mqttHostOn=false; });   // 中继暂时连不上不重试：直连还在跑
+  }).catch(function(){
+    MP.mqttHostOn=false;
+    /* 建房那一下中继没连上别就此永远放弃：8 秒后悄悄再试一次。
+       直连照常跑不受影响；很多用户是路由器刚开机 Broker 还没握手完 */
+    if(MP.isHost && MP.code && !MP.mqttHostRetry){
+      MP.mqttHostRetry=true;
+      setTimeout(function(){
+        MP.mqttHostRetry=false;
+        if(MP.isHost && MP.code && MP.started !== undefined) mpRelayHostStart();
+      }, 8000);
+    }
+  });   // 直连还在跑，中继只做兜底
 }
 /* 客机：直连失败后的自动中继加入 */
 function mpRelayJoin(){
@@ -13461,7 +13525,7 @@ document.addEventListener('visibilitychange', function(){
 });
 /* 自适应分辨率：卡顿了就把像素比一档一档降下来，只降不升，免得来回抖 */
 var prCap = Math.min(window.devicePixelRatio||1, PR_BASE);
-var perfAcc = 0, perfN = 0, shadowTick = 0, shadowsKilled = false, wispT = 26 + Math.random()*28;
+var perfAcc = 0, perfN = 0, shadowTick = 0, shadowsKilled = false, wispT = 26 + Math.random()*28, handT = 50 + Math.random()*70;
 function perfWatch(dt){
   perfAcc += dt; perfN++;
   if(perfN < 90) return;
@@ -13501,6 +13565,31 @@ function creepWispFx(){
       noise(0.5, 0.010, 900, 'bandpass', 0.5, sd);
     }, 260 + Math.random()*180);
   }
+}
+/* 底边爬手：一只苍白的手从画面下沿慢慢扒上来，停半息，又缩回去。
+   手指扒上沿的那一下，同侧轻轻一声刮擦 + 一缕布料摩擦——它不是幻影，是「有什么」。
+   冷却很长（75~160s），一局里至多来一两次，出现才有分量 */
+function handCrawlFx(){
+  var el = $('handCrawl'); if(!el) return;
+  var rise = 40 + Math.random()*24;          // 爬上来多高（占自身高度百分比）
+  var durUp = 1500 + Math.random()*800;
+  var durHold = 500 + Math.random()*500;
+  var durDown = 600 + Math.random()*300;
+  try{
+    el.animate([
+      {transform:'translate(-50%,100%)', opacity:0},
+      {opacity:0.85, offset:0.6},
+      {transform:'translate(-50%,'+(100-rise)+'%)', opacity:0.9, offset:0.75},
+      {transform:'translate(-50%,'+(100-rise+3)+'%)', opacity:0.88, offset:0.86},
+      {transform:'translate(-50%,100%)', opacity:0}
+    ], {duration:durUp + durHold + durDown, easing:'cubic-bezier(.4,.15,.5,1)'});
+  }catch(e){}
+  var sd = Math.random() < 0.5 ? -0.7 : 0.7;
+  setTimeout(function(){
+    if(mode !== 'play') return;
+    noise(0.30, 0.013, 1900, 'bandpass', 0.55, sd);        // 指甲刮过桌沿/门板
+    noise(0.55, 0.007, 460, 'lowpass', 0.40, sd*0.6);      // 袖子布料蹭着什么
+  }, durUp*0.70);
 }
 /* 全场静止：大厅里的筷子同时停下，整桌人转过头来看你，几秒后又接着吃 */
 function startStare(){
@@ -13760,6 +13849,12 @@ function stepLoop(now){
   if(wispT <= 0){
     wispT = 42 + Math.random()*55;
     if(mode === 'play' && !document.hidden && Math.random() < 0.55) creepWispFx();
+  }
+  /* 底边爬手的调度：比黑影一掠稀有得多，攒够冷却才来一次 */
+  handT -= dt;
+  if(handT <= 0){
+    handT = 75 + Math.random()*85;
+    if(mode === 'play' && !document.hidden && Math.random() < 0.6) handCrawlFx();
   }
   // 幕卡倒计时；一旦有人开始说话，幕卡立刻让位（不能挡台词）
   if(actCardT > 0){
