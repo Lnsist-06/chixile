@@ -652,7 +652,7 @@ body.rot90{
 <div id="mpPanel"><div id="mpbox">
   <h3>多 人 联 机</h3>
   <div id="mphome">
-    <div id="mpsub">同一 WiFi / 外网都能联（数据直连）。<br>最多 4 人一桌，房主开局，剧情跟着房主走。</div>
+    <div id="mpsub">同一 WiFi / 外网都能联（数据直连）。<br>最多 4 人一桌，房主开局。剧情各过各的：谁推到哪就在哪，同章节的能互相看见。</div>
     <div class="mpg"><span>你 的 角 色</span>
       <div class="gt on" id="gSelF">女 生</div>
       <div class="gt" id="gSelM">男 生</div>
@@ -9205,7 +9205,7 @@ function goStep(){
   var s = STORY[stepIdx];
   if(!s){ finish(); return; }
   saveGame();                // 每一步开始都自动存档：这一步开头就是读档点
-  if(MP.on && MP.isHost) mpSendAll({t:'step', idx:stepIdx});   // 联机：房主推进，全桌跟上
+  /* 剧情各自独立过：谁推到哪一步就是哪一步，不跟房主——联机只是同席同行，不是被拖着走 */
   lookHold = null;
 
   /* 这一步属于哪个场景：自己带 sc 就用它；没有（章节中间的步）就往前找最近的 sc。
@@ -11754,7 +11754,7 @@ window.addEventListener('wheel', function(e){
 
 /* ============ 多人联机（局域网同桌） ============
    房主创建房间 → 生成四位房号 → 同一网里的人输入房号加入（最多 4 人）→ 房主点开始 → 一起进游戏。
-   剧情跟着房主走：房主每走一步，所有人同步到同一步。各自能自由走动，互相能看见（黑色人影）。
+   剧情各自独立过：谁推到哪一步就是哪一步，不看房主。同章节的玩家互相能看见（皮肤小人），不同章节的互相隐形。
    联机层全部包在 try/catch 里：CDN 加载失败 / 断网 / 房主掉线，都只是回到单机，绝不影响单机模式。 */
 var MP = {
   on:false, isHost:false, code:'', peer:null, conns:[],          // 房主：所有连接
@@ -11943,23 +11943,9 @@ function mpClientData(raw){
       if(!MP.started) mpMsg('已入席 · 同席 '+MP.players.length+'/4，等房主开始。');
     }
     else if(d.t==='start'){ mpBegin(); }
-    else if(d.t==='step'){ mpSyncStep(d.idx); }
     else if(d.t==='P'){ for(var i=0;i<(d.ps||[]).length;i++) mpApplyPos(d.ps[i]); }
     else if(d.t==='hityou'){ mpSelfHit(); }
     else if(d.t==='fell'){ mpGhostFell(d); }
-  }catch(e){}
-}
-/* ---- 剧情同步：客户端跳到房主那一步 ---- */
-function mpSyncStep(idx){
-  try{
-    if(!MP.started || MP.isHost) return;
-    if(idx<=stepIdx) return;
-    /* 把还开着的对白/动作层收掉，直接跳到房主的进度 */
-    try{ if(ACT) ACT.done=true; }catch(e){}
-    try{ $('intro').classList.remove('on'); mode='play'; }catch(e){}
-    while(stepIdx<idx-1){ stepIdx++; }        // 快进（正常是逐格跟，这里兜底防漏包）
-    stepIdx=idx-1;
-    goStep();
   }catch(e){}
 }
 /* ---- 同席玩家的皮肤：正经的体素小人，比 NPC 黑影精致一截 ----
@@ -12228,7 +12214,7 @@ function mpApplyPos(d){
       root.add(fig);
       g=MP.ghosts[d.slot]={fig:fig, x:d.x, z:d.z, y:d.y, yaw:d.yaw||0, fallT:-1};
     }
-    g.tx=d.x; g.tz=d.z; g.ty=d.y; g.tyaw=d.yaw||0;
+    g.tx=d.x; g.tz=d.z; g.ty=d.y; g.tyaw=d.yaw||0; g.sc=d.sc||'';
     g.seen=animT;
   }catch(e){}
 }
@@ -12240,7 +12226,7 @@ function mpFrame(dt){
     MP.posT-=dt;
     if(MP.posT<=0){
       MP.posT=0.12;
-      var m={t:'p', slot:MP.mySlot, x:P.x, z:P.z, y:P.y, yaw:P.yaw};
+      var m={t:'p', slot:MP.mySlot, x:P.x, z:P.z, y:P.y, yaw:P.yaw, sc:curScene};
       if(MP.isHost){ mpSendAll({t:'P', ps:[m]}); }
       else mpSend(m);
     }
@@ -12269,7 +12255,7 @@ function mpFrame(dt){
           else { frx = 0; g.fallT = -1; }
           g.fig.rotation.x = frx;
         } else if(g.fig.rotation.x){ g.fig.rotation.x = 0; }
-        g.fig.visible=(animT-g.seen)<1.5;
+        g.fig.visible=(animT-g.seen)<1.5 && g.sc===curScene;   // 剧情各过各的：不在同一章节就互相看不见
       }
     }
   }catch(e){}
