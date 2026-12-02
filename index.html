@@ -5207,6 +5207,25 @@ function buildStreet(){
 
   // 路灯底下数钱的人：背对着你，叫也不应
   mkHuman({id:'counter', x:-10.6, y:0, z:-10.4, ry:-1.62, shirt:0x3a3832, pants:0x23252b, hair:0x18140f, skin:0xb89272, simple:true, noLook:true, eat:true});
+  (function(){
+    var ctr = npcs['counter'];
+    if(ctr && ctr.userData.rig){
+      var crig = ctr.userData.rig;
+      /* 数钱的手：小臂端着那沓钱，手腕一下一下地捻——节奏故意不匀，
+         快两张慢一张。走过去他也不停手，也不回头。 */
+      HALL_FX.push(function(dt, t){
+        if(!ctr.visible) return;
+        var f = Math.sin(t*6.8) * Math.sin(t*1.7);      // 忽快忽慢的捻动
+        crig.armR.rotation.x = -0.48;
+        crig.armR.rotation.z = 0.10;
+        if(crig.armR.userData.elbow) crig.armR.userData.elbow.rotation.x = -1.30 - Math.abs(f)*0.14;
+      });
+    }
+  })();
+  insp(-10.6, 1.2, -10.4, 2.4, '数钱的人',
+       ['路灯底下站着一个人，背对着路，低着头数钱。', '手指沾一下口水，捻一张。捻得特别慢。', '我从他身边走过，那沓钱没有出一点声音。']);
+  insp(-12.5, 0.1, -9, 1.9, '井盖',
+       ['井盖底下有动静。很轻，像有人隔着铁板在咳嗽。', '我没有蹲下去听。']);
 
   /* ---- 街道再加一层 ---- */
   (function(){
@@ -5545,6 +5564,7 @@ var lookId = null, tapStart = null, actId = null;   // 多指：摇杆/视角/�
 var lookTouch = null, lockTries = 0;
 var lookCool = 0;          // 鼠标锁定瞬间的冷却，见 mousemove
 var shakeT = 0;
+var hbFxT = -1;            // 心跳视觉计时：>0 时视野随心跳做两次轻微的收紧（咚、咚）
 var lookTarget = null;
 var lookHold = null;       // 剧情强行让镜头看某个人（对话中的"转头"靠它，不然会被"看着说话的人"抢回去）
 function resolveLookHold(){
@@ -6302,6 +6322,7 @@ function chairDrag(){
 }
 /* 心跳：两下闷的，间隔越来越短 */
 function heartbeat(){
+  hbFxT = 0;                                       // 视觉同步：视野跟着这两下闷响各收紧一次
   beep(52, 0.16, 'sine', 0.055, {slide:0.62, wet:0.12, tone:180});
   beep(48, 0.14, 'sine', 0.042, {slide:0.60, wet:0.12, tone:170, delay:230});
 }
@@ -6994,6 +7015,7 @@ function fireOne(name){
     noise(0.45, 0.030, 900, 'bandpass', 0.35);
     beep(120, 0.30, 'sine', 0.020, {slide:0.60, wet:0.40});
   } else if(name === 'heartbeat'){
+    hbFxT = 0;                                     // 台词里的心跳也让视野收一下（静音时只剩视觉，依然压得住）
     beep(52, 0.24, 'sine', 0.10, {slide:0.72, tone:150, wet:0.15});
     setTimeout(function(){ beep(46, 0.28, 'sine', 0.085, {slide:0.7, tone:140, wet:0.15}); }, 245);
   }
@@ -11040,20 +11062,28 @@ document.addEventListener('mousemove', function(e){
    抬起前的一瞬间，人就一直往一个方向走（「一直往后退」就是这么来的）。
    window 级监听保证手指无论点在哪、以何种方式取消都收得到；
    剧情/菜单/动作接管屏幕时也主动清一次。 */
-function clearTouchInput(){
+function releaseJoy(){
   joyId = null; joyX = 0; joyY = 0;
   var jk = $('joyk'); if(jk) jk.style.transform = '';
   var j = $('joy'); if(j) j.classList.remove('on');
+}
+function clearTouchInput(){
+  releaseJoy();
   lookId = null; lookTouch = null; tapStart = null;
 }
+/* window 级兜底：手指在画布外抬起/被系统掐掉也能收到。
+   各认各的手指——以前这里一根手指抬起会把摇杆一起清掉：
+   视角手指滑出画布边缘松开的那一下，还按着的摇杆会突然断力，人原地顿一下 */
 window.addEventListener('pointerup', function(e){
   if(e.pointerType !== 'touch') return;
-  if(e.pointerId === joyId || e.pointerId === lookId) clearTouchInput();
+  if(e.pointerId === joyId) releaseJoy();
+  else if(e.pointerId === lookId){ lookId = null; lookTouch = null; tapStart = null; }
 });
 window.addEventListener('pointercancel', function(e){
   if(e.pointerType !== 'touch') return;
   if(ACT && e.pointerId === actId){ actPressUp(); actId = null; }
-  if(e.pointerId === joyId || e.pointerId === lookId) clearTouchInput();
+  if(e.pointerId === joyId) releaseJoy();
+  else if(e.pointerId === lookId){ lookId = null; lookTouch = null; tapStart = null; }
 });
 
 cv.addEventListener('pointerdown', function(e){
@@ -11152,9 +11182,7 @@ function endPointer(e){
     if(e.pointerId === joyId){
       // 摇杆那根手指：几乎没挪动 = 一次轻点（也能推进对话/互动）
       tapped = Math.hypot(tx(e) - joyOx, ty(e) - joyOy) < 14;
-      joyId = null; joyX = 0; joyY = 0;
-      $('joyk').style.transform = '';
-      $('joy').classList.remove('on');
+      releaseJoy();
     } else if(e.pointerId === lookId){
       tapped = !!(tapStart && Math.hypot(tx(e) - tapStart.x, ty(e) - tapStart.y) < 14);
       lookId = null; lookTouch = null; tapStart = null;
@@ -12296,7 +12324,16 @@ function stepLoop(now){
 
   // 视野随恐惧收窄：越害怕，两边越看不见（隧道视角）
   if((dreadTick & 3) === 0){
-    var fovWant = cfg.fov - DREAD*6.2;
+    /* 心跳的视觉版本：咚、咚两下，视野各收紧一丝再放开——声音和画面咬在一起，
+       玩家不用听清是什么，身体先知道"心跳快了" */
+    var hbPulse = 0;
+    if(hbFxT >= 0){
+      hbFxT += dt;
+      hbPulse = 2.1 * Math.exp(-hbFxT / 0.085);
+      if(hbFxT > 0.245) hbPulse += 1.6 * Math.exp(-(hbFxT - 0.245) / 0.085);
+      if(hbFxT > 0.9){ hbFxT = -1; hbPulse = 0; }
+    }
+    var fovWant = cfg.fov - DREAD*6.2 - hbPulse;
     if(Math.abs(camera.fov - fovWant) > 0.04){
       camera.fov += (fovWant - camera.fov) * 0.16;
       camera.updateProjectionMatrix();
