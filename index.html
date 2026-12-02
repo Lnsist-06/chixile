@@ -3404,6 +3404,9 @@ function buildHall(){
     flickLights.push(cl);
     /* 白蜡状态机：st 0=待机（cd 累计到阈值后随机触发熄灭）→ 1=熄灭（t 秒后自己复燃） */
     var candle = { st:0, t:0, idx:0, cd:16 + Math.random()*10 };
+    /* 火苗齐歪：两支火苗毫无征兆地朝同一个方向齐刷刷压低——像有什么东西
+       贴着地面从祭台前扫了过去，带起一阵看不见的风。半息后慢慢立回来 */
+    var leanCd = 40 + Math.random()*70, leanT = -1, leanDir = 1, leanAmt = 0;
     HALL_FX.push(function(dt, t){
       /* 白蜡无风自灭：一支火苗毫无征兆地灭掉，一缕青烟直直往上走，烛光矮半截；
          黑暗里憋上几秒，又「噗」地一声自己烧起来——自始至终没人碰过它 */
@@ -3421,19 +3424,40 @@ function buildHall(){
           beep(150, 0.10, 'sine', 0.013, {slide:0.5, wet:0.6, pan:candle.idx ? 0.5 : -0.5});
         }
       }else{
-        if(cl.userData.base !== undefined) cl.intensity = cl.userData.base * 0.5;
+        if(cl.userData.base !== undefined){ cl.intensity = cl.userData.base * 0.5; cl.userData.dim = 0.5; }
         candle.t -= dt;
         if(candle.t <= 0){
           flames[candle.idx].visible = true;
-          if(cl.userData.base !== undefined) cl.intensity = cl.userData.base;
+          if(cl.userData.base !== undefined){ cl.intensity = cl.userData.base; cl.userData.dim = 1; }
           beep(310, 0.09, 'triangle', 0.018, {slide:1.5, wet:0.55, pan:candle.idx ? 0.5 : -0.5});
           candle.st = 0; candle.cd = 12 + Math.random()*20;
         }
       }
+      /* 火苗齐歪的状态机：冷却到了就触发一轮「压低→停半息→立回来」；
+         白蜡正灭着的时候不抢戏（灭烛和齐歪不同时来，恐怖要一个一个上） */
+      if(leanT < 0){
+        leanCd -= dt;
+        if(leanCd <= 0 && candle.st === 0){
+          leanT = 0; leanDir = Math.random() < 0.5 ? -1 : 1;
+          noise(0.8, 0.009, 480, 'lowpass', 0.5, leanDir*0.5);            // 贴地扫过的一阵冷风
+          beep(88, 0.6, 'sine', 0.006, {slide:0.68, wet:0.6, tone:190, pan:leanDir*0.4});
+        }
+        leanAmt = 0;
+      }else{
+        leanT += dt;
+        var lv;
+        if(leanT < 0.55)      lv = leanT/0.55;                            // 慢慢压低
+        else if(leanT < 1.45) lv = 1;                                     // 停住——像有什么在俯身看
+        else                  lv = Math.max(0, 1 - (leanT - 1.45)/0.50);  // 又慢慢立回来
+        lv = lv*lv*(3 - 2*lv);
+        leanAmt = lv;
+        if(leanT >= 1.95){ leanT = -1; leanAmt = 0; leanCd = 45 + Math.random()*80; }
+      }
       for(var i=0;i<flames.length;i++){
         var s = 1 + Math.sin(t*11 + i*2.1)*0.16 + Math.sin(t*23.7 + i)*0.08;
-        flames[i].scale.set(0.030*s, 0.070*s, 0.030*s);
+        flames[i].scale.set(0.030*s, 0.070*s*(1 - 0.35*leanAmt), 0.030*s);
         flames[i].position.y = 1.201 + 0.010*s;
+        flames[i].rotation.z = leanAmt*0.62*leanDir;
       }
       // 香点着以后，烟从香头一缕一缕往上走
       for(var k=0;k<INC.length;k++){
@@ -6562,7 +6586,8 @@ function scheduleAmbTick(){
       else if(roll < 0.80) chairDrag();
       else if(roll < 0.88) whisper();
       else if(roll < 0.95) breathBehind();
-      else knock3();
+      else if(roll < 0.975) knock3();
+      else suonaFar();      /* 唢呐飘进灵堂——这声不该出现在室内，却偏偏听得见 */
     }
     else if(n === 'corridor'){
       if(roll < 0.28) drip();
@@ -6607,7 +6632,8 @@ function scheduleAmbTick(){
       else if(roll < 0.60) nailScrape();
       else if(roll < 0.74) canRoll();
       else if(roll < 0.88) paperFlutter();
-      else dogWhine();
+      else if(roll < 0.95) dogWhine();
+      else suonaFar();
     }
     else if(n === 'home'){
       /* 家 = 本该最安全的地方，但安静里总有不对劲：低语、爬行声、偶尔心跳 */
@@ -6627,12 +6653,13 @@ function scheduleAmbTick(){
       else if(roll < 0.78) whisper();
       else childLaugh();
     }
-    else if(n === 'street'){ if(roll < 0.7) farCar(); else whisper(); }
+    else if(n === 'street'){ if(roll < 0.44) farCar(); else if(roll < 0.60) suonaFar(); else whisper(); }
     else if(n === 'bus'){
       if(roll < 0.4) busRattle();
-      else if(roll < 0.65) chewing();
-      else if(roll < 0.82) whisper();
-      else childLaugh();
+      else if(roll < 0.62) chewing();
+      else if(roll < 0.78) whisper();
+      else if(roll < 0.90) childLaugh();
+      else suonaFar();
     }
     scheduleAmbTick();
   }, 2800 + Math.random()*5200);
@@ -6893,6 +6920,34 @@ function dogWhine(){
   var side = Math.random() < 0.5 ? -1 : 1;
   beep(f, 1.4, 'sawtooth', 0.008, {slide:0.45, wet:0.85, tone:900, pan:side*0.6});
   beep(f*1.5, 0.9, 'sine', 0.005, {slide:0.5, wet:0.8, tone:1400, pan:side*0.6, delay:350});
+}
+/* 远处的唢呐：丧乐从很远的街那头飘过来，几个音拖得老长、偏高偏低都不对，
+   每一个音收尾都往下滑——像吹它的人没什么力气了。方向钉死在一边，
+   偶尔（30%）末了还跟一声闷锣。隔着几条街都躲不开它 */
+function suonaFar(){
+  if(!cfg.sfx || mode !== 'play') return;
+  var s = Math.random() < 0.5 ? -1 : 1;
+  var base = 236 + Math.random()*130;
+  var n = 3 + (Math.random()*2|0);
+  var t = 0;
+  for(var i=0; i<n; i++){
+    (function(dl, f, d){
+      setTimeout(function(){
+        if(mode !== 'play' || !cfg.sfx) return;
+        beep(f, d, 'sawtooth', 0.0075, {slide:0.93 + Math.random()*0.05, wet:0.92, tone:1050, pan:s*0.7, detune:(Math.random()*14 - 7)});
+        beep(f*2.01, d*0.8, 'square', 0.0022, {slide:0.95, wet:0.9, tone:2400, pan:s*0.7, delay:20});
+      }, dl*1000);
+    })(t, base * (0.94 + 0.10*Math.random()), 0.9 + Math.random()*0.7);
+    t += 1.05 + Math.random()*0.75;    // 音与音之间拖得参差不齐
+  }
+  if(Math.random() < 0.3){
+    (function(dl, sd){
+      setTimeout(function(){
+        if(mode !== 'play' || !cfg.sfx) return;
+        beep(78, 1.6, 'sine', 0.010, {slide:0.97, wet:0.95, tone:260, pan:sd});  // 远处一声闷锣
+      }, dl*1000);
+    })(t + 0.9 + Math.random()*0.8, s*0.5);
+  }
 }
 /* 筷子敲空碗：黑暗里有人不紧不慢地敲着碗沿，越敲越快——然后突然停了。
    停下来的那段安静比敲碗声本身更让人发毛；35% 概率对面另一只碗轻轻应一声，
@@ -13595,10 +13650,10 @@ function updateDread(dt, now){
     var L = flickLights[i], ud = L.userData;
     if(ud.fd > 0){
       ud.ft += dt;
-      if(ud.ft >= ud.fd){ ud.fd = 0; L.intensity = ud.base; }
+      if(ud.ft >= ud.fd){ ud.fd = 0; L.intensity = ud.base * (ud.dim || 1); }
       else {
         var st = Math.floor(ud.ft / 0.048);
-        if(st !== ud.step){ ud.step = st; L.intensity = ud.base * ud.pat[st % ud.pat.length]; }
+        if(st !== ud.step){ ud.step = st; L.intensity = ud.base * (ud.dim || 1) * ud.pat[st % ud.pat.length]; }
       }
     }
   }
