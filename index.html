@@ -2,7 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="吃席了">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
 <title>吃席了</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -46,6 +51,14 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;color:#e6dfd2;
   font-size:13px;letter-spacing:1px;color:#f0e6d2;background:rgba(10,8,7,.72);
   border:1px solid rgba(160,60,50,.5);padding:7px 14px;border-radius:2px;opacity:0;transition:opacity .18s}
 #hint.on{opacity:1}
+/* 误滑退出全屏后的恢复提示条：顶部居中，点一下回全屏。
+   iOS 下拉手势是系统级的网页拦不住，只能把「误退出去」的成本降到最低 */
+#fsLost{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:30;
+  display:none;pointer-events:auto;cursor:pointer;white-space:nowrap;
+  font-size:13px;letter-spacing:1px;color:#f0e6d2;background:rgba(10,8,7,.82);
+  border:1px solid rgba(160,60,50,.55);padding:9px 18px;border-radius:2px;
+  opacity:.96;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+#fsLost:active{background:rgba(40,16,14,.9)}
 /* 对话框统一从画面下方浮出：一层薄纸的质感 + 上方的血色细线 + 左侧姓名印章 */
 #dlg{position:fixed;left:0;right:0;bottom:0;z-index:8;padding:0 16px 12px;opacity:0;pointer-events:none;
   transform:translateY(14px);transition:opacity .3s,transform .3s}
@@ -308,6 +321,7 @@ body.rot90{
 <div id="grain"></div>
 <div id="scan"></div>
 <div id="fpsb">-- FPS</div>
+<div id="fsLost">已退出全屏 · 轻点任意处恢复</div>
 <div id="crosshair"></div>
 <div id="gar"><i><svg viewBox="0 0 24 24"><path d="M12 2 L21 20 L12 15 L3 20 Z"/></svg></i></div>
 <div id="topbar"><div id="goal"></div></div>
@@ -11834,6 +11848,7 @@ function tryFullscreen(noToggle){
   var de = document.documentElement;
   if(document.fullscreenElement || document.webkitFullscreenElement){
     if(noToggle) return;
+    fsDeliberate = true;                                 // 自己按的退出，别弹恢复提示
     if(document.exitFullscreen) document.exitFullscreen();
     else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
     return;
@@ -11848,6 +11863,44 @@ function tryFullscreen(noToggle){
       screen.orientation.lock('landscape').catch(function(){});
   }catch(e){}
 }
+
+/* ============ 误滑退出全屏的补救 ============
+   iOS 从屏幕顶部往下轻扫、底部往上轻扫，都是系统手势，网页拦不住。
+   能做的：退出去的那一刻弹提示条，轻点一下就回全屏，把代价降到最低。 */
+var fsDeliberate = false, fsLostTimer = 0;
+function fsLostShow(){
+  var el = $('fsLost');
+  if(!el) return;
+  el.style.display = 'block';
+  if(fsLostTimer) clearTimeout(fsLostTimer);
+  fsLostTimer = setTimeout(function(){ el.style.display = 'none'; }, 6000);
+}
+(function(){
+  var el = $('fsLost');
+  if(!el) return;
+  el.addEventListener('click', function(ev){
+    ev.stopPropagation(); ev.preventDefault();
+    el.style.display = 'none';
+    tryFullscreen(true);
+  });
+  el.addEventListener('touchstart', function(ev){
+    ev.stopPropagation(); ev.preventDefault();
+    el.style.display = 'none';
+    tryFullscreen(true);
+  }, { passive:false });
+})();
+function onFsChange(){
+  var on = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  if(on){
+    var el = $('fsLost');
+    if(el) el.style.display = 'none';
+  }else if(!fsDeliberate){
+    fsLostShow();
+  }
+  fsDeliberate = false;
+}
+document.addEventListener('fullscreenchange', onFsChange);
+document.addEventListener('webkitfullscreenchange', onFsChange);
 
 function loop(now){
   /* 整帧包进 try/catch：任何一帧里抛异常，也必须把 requestAnimationFrame 排下去。
