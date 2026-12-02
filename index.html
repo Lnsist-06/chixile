@@ -12087,38 +12087,7 @@ function mpMakeSkin(g){
     vx(0.05,0.11,0.05, (HW/2+0.02),HY+0.055,-0.02,HAIR);
     vx(0.26,0.12,0.06,0,HY+0.02,0.115,HAIR);            // 后脑
   }
-  /* ---- 手电筒：每个同席玩家手里都拿着一支 —— 机身 + 灯头 + 光锥 + 一盏真实小光点 ---- */
-  function addTorch(hx, hy){
-    var tg = new T.Group();
-    // 机身（深灰两节）+ 灯头（亮一圈）+ 灯口镜面（自发光似的暖白）
-    vx(0.045,0.10,0.05,0,0,0.02,0x2a2d31,tg);
-    vx(0.052,0.035,0.058,0,0.045,-0.008,0x3a3e43,tg);
-    vx(0.06,0.03,0.065,0,0.075,-0.016,0x555a60,tg);
-    var lens = new T.Mesh(BOX, new T.MeshBasicMaterial({color:0xfff1c8}));
-    lens.scale.set(0.05,0.02,0.02); lens.position.set(0,0.078,-0.045); tg.add(lens);
-    // 光锥：从灯口往前（-Z）张开，淡淡的暖白，加色混合
-    var CONE_L = 3.2;
-    var coneGeo = new T.ConeGeometry(0.85, CONE_L, 12, 1, true);
-    coneGeo.translate(0,-CONE_L/2,0);                    // 锥尖挪到原点，锥体往 -Y 张开
-    var beam = new T.Mesh(coneGeo, new T.MeshBasicMaterial({
-      color:0xffeec0, transparent:true, opacity:0.055,
-      blending:T.AdditiveBlending, depthWrite:false, side:T.DoubleSide, fog:false
-    }));
-    beam.rotation.x = Math.PI/2;                         // 张开方向转到 -Z（玩家面朝的方向）
-    beam.position.set(0,0.078,-0.05);
-    tg.add(beam);
-    // 一盏真实的小光点：让附近的地面/墙真的被照亮一点（人数最多 3 支，性能可控）
-    try{
-      var pl = new T.PointLight(0xffe6b8, 0.65, 7, 1.6);
-      pl.position.set(0,0.1,-0.5);
-      tg.add(pl);
-    }catch(e){}
-    // 手电斜握在手里：微微朝下往前
-    tg.position.set(hx, hy, -0.02);
-    tg.rotation.x = 0.5;
-    grp.add(tg);
-  }
-  if(g === 'f') addTorch(0.16, 0.80); else addTorch(0.225, 0.72);
+  /* 手电筒已移除：同席玩家的光锥/光点影响恐怖氛围（用户反馈），各人只用自己手里的那支 */
   /* 整体身高放大：修脖子时头往下坐了一截，整小人显矮——按比例整体拉回正常身高 */
   grp.scale.setScalar(g === 'f' ? 1.17 : 1.13);
   return grp;
